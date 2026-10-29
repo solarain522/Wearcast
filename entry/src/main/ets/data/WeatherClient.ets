@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { WeatherEnvelope } from '../domain/models';
 // Set the real HTTPS deployment URL before a live build; localhost on-device is NOT the developer machine.
-export const API_BASE_URL:string='https://YOUR-HTTPS-SERVER.example';
+export const API_BASE_URL:string='https://wearcast-weather.onrender.com';
 interface WeatherResult { schemaVersion:number; requestId:string; weather:WeatherEnvelope }
 export class WeatherClient {
   async read(cityId:string,date:string):Promise<WeatherEnvelope> {
