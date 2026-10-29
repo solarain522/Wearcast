@@ -27,7 +27,10 @@ function limit(ip) {
   return prev.count<=30;
 }
 function upstreamUrl(city,date) {
-  const url=new URL('https://api.open-meteo.com/v1/forecast');
+  const url = new URL(
+    process.env.OPEN_METEO_UPSTREAM_URL ||
+    'https://api.open-meteo.com/v1/forecast'
+  );
   url.searchParams.set('latitude',String(city.lat));url.searchParams.set('longitude',String(city.lon));
   url.searchParams.set('hourly','temperature_2m,precipitation_probability,precipitation,wind_speed_10m');
   url.searchParams.set('timezone','Asia/Shanghai');
@@ -45,7 +48,15 @@ async function fetchWeather(city,date) {
     for(let attempt=0;attempt<2;attempt++) {
       const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),5000);
       try {
-        const r=await fetch(upstreamUrl(city,date),{signal:controller.signal});
+        const relayToken = process.env.OPEN_METEO_RELAY_TOKEN;
+        const relayUrl = process.env.OPEN_METEO_UPSTREAM_URL;
+
+        const r = await fetch(upstreamUrl(city, date), {
+          signal: controller.signal,
+          headers: relayUrl && relayToken
+            ? { 'X-Wearcast-Token': relayToken }
+            : {}
+        });
         if(!r.ok)throw new Error('upstream http '+r.status);
         const weather=adaptOpenMeteo(await r.json(),city.id,new Date().toISOString());
         cache.set(cacheKey,{weather,storedAt:Date.now()});
