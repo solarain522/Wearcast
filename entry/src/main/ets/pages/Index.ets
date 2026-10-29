@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { LocalStore, blankState } from '../data/LocalStore';
 import { WeatherClient, API_BASE_URL } from '../data/WeatherClient';
 import { demoWeather } from '../data/DemoWeather';
-import { LocalState, Profile, RecommendRequest, Recommendation, WeatherEnvelope, RoutineSegment, Segment, Feedback } from '../domain/models';
+import { LocalState, Profile, RecommendRequest, Recommendation, WeatherEnvelope, RoutineSegment, Segment, Feedback, Conflict, Warning, Reason, TimelineItem, Garment, SceneAdjustment } from '../domain/models';
 import { SCHEMA_VERSION, CLOTHES, garment } from '../domain/config';
 import { chinaNowDate, expandRoutine, validateSegments, toChinaDate } from '../domain/validation';
 import { recommend } from '../domain/recommend';
@@ -180,7 +180,7 @@ struct Index {
   private currentPlanList():RoutineSegment[] {
     const date=chinaNowDate();
     if(this.planMode==='routine')return this.state.routine;
-    if(this.state.dailyDate===date&&this.state.dailySegments!==null) return this.state.dailySegments.map(s=>({
+    if(this.state.dailyDate===date&&this.state.dailySegments!==null) return this.state.dailySegments.map((s: Segment): RoutineSegment => ({
       id:s.id,label:s.label,startHHmm:reportTime(s.start),endHHmm:reportTime(s.end),environment:s.environment,
       outdoorMinutes:s.outdoorMinutes,activity:s.activity,transport:s.transport,indoorClimate:s.indoorClimate,dressCode:s.dressCode
     }));
@@ -340,8 +340,8 @@ struct Index {
         if(this.current.status==='unavailable'||this.current.status==='conflict') {
           Column({space:9}) {
             Text(this.current.status==='conflict'?'当前条件存在冲突':'暂时无法生成新的穿衣建议').fontSize(17).fontWeight(FontWeight.Medium)
-            ForEach(this.current.conflicts,(c)=>{Text(c.text).fontSize(13)},(c)=>c.code)
-            ForEach(this.current.warnings,(w)=>{Text(w.text).fontSize(13)},(w)=>w.code)
+            ForEach(this.current.conflicts,(c: Conflict)=>{Text(c.text).fontSize(13)},(c: Conflict)=>c.code)
+            ForEach(this.current.warnings,(w: Warning)=>{Text(w.text).fontSize(13)},(w: Warning)=>w.code)
             Button('修改条件').backgroundColor('#28766F').onClick(()=>this.tab=1)
           }.padding(15).borderRadius(12).backgroundColor('#FFF2E7').width('100%')
         } else if(this.current.outfit) {
@@ -368,20 +368,20 @@ struct Index {
           }.padding(18).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
           if(this.current.timeline.length) {
             Text('按时段增减衣物').fontSize(17).fontWeight(FontWeight.Bold).width('100%')
-            ForEach(this.current.timeline,(t)=>{
+            ForEach(this.current.timeline,(t: TimelineItem)=>{
               Column({space:5}) {
                 Text(reportTime(t.start)+' — '+reportTime(t.end)).fontWeight(FontWeight.Medium)
                 Text(t.actions.join('；')).fontSize(14)
                 Text(t.note).fontColor('#687678').fontSize(12)
               }.alignItems(HorizontalAlign.Start).padding(13).backgroundColor('#FFFFFF').borderRadius(10).width('100%')
-            },(t)=>t.segmentId)
+            },(t: TimelineItem)=>t.segmentId)
           } else {
             Text('未填写活动；当前是一般日间参考，不含虚构的通勤时间线。').fontSize(13)
           }
           Text('为什么这样推荐？').fontWeight(FontWeight.Bold).fontSize(16).width('100%')
-          ForEach(this.current.reasons.slice(0,this.showReasons?this.current.reasons.length:3),(r)=>{
+          ForEach(this.current.reasons.slice(0,this.showReasons?this.current.reasons.length:3),(r: Reason)=>{
             Text('· '+r.text).fontSize(14).width('100%')
-          },(r)=>r.code)
+          },(r: Reason)=>r.code)
           if(this.current.reasons.length>3) {
             Button(this.showReasons?'收起理由':'查看全部理由').fontSize(12).onClick(()=>this.showReasons=!this.showReasons)
           }
@@ -395,7 +395,7 @@ struct Index {
             }.padding(13).backgroundColor('#E6F1EE').borderRadius(12)
           }
         }
-        ForEach(this.current.warnings,(w)=>{Text('提示：'+w.text).fontSize(12).fontColor('#836029').width('100%')},(w)=>w.code)
+        ForEach(this.current.warnings,(w: Warning)=>{Text('提示：'+w.text).fontSize(12).fontColor('#836029').width('100%')},(w: Warning)=>w.code)
       } else if(!this.loading) {
         Text('暂无可用天气。请检查 HTTPS 服务地址和网络，或使用明确标记的演示模式。').fontSize(14)
         Button('重试').onClick(()=>this.refresh())
@@ -530,16 +530,16 @@ struct Index {
         ChoiceChip({label:'尽量轻便', selected:this.state.profile!.carryPreference==='minimal', onChoose:()=>this.updateProfile(this.state.profile!.cityId,this.state.profile!.thermalPreference,'minimal',this.state.profile!.excludedCategories)})
       }
       Text('不推荐的衣物类别').fontWeight(FontWeight.Bold).width('100%')
-      ForEach(CLOTHES.filter(x=>x.categoryId!=='umbrella'&&x.categoryId!=='cyclingRainGear'),(g)=>{
+      ForEach(CLOTHES.filter(x=>x.categoryId!=='umbrella'&&x.categoryId!=='cyclingRainGear'),(g: Garment)=>{
         ChoiceChip({label:(this.state.profile!.excludedCategories.includes(g.categoryId)?'✓ ':'')+g.label, selected:this.state.profile!.excludedCategories.includes(g.categoryId), onChoose:()=>this.changeExcluded(g.categoryId)})
-      },(g)=>g.categoryId)
+      },(g: Garment)=>g.categoryId)
       Text('已记录反馈：'+this.state.feedback.length+' 条；历史方案：'+this.state.snapshots.length+' 份').fontSize(13)
-      ForEach(this.state.adjustments,(a)=>{
+      ForEach(this.state.adjustments,(a: SceneAdjustment)=>{
         Row() {
           Text('场景 '+a.sceneKey+'：'+(a.delta>0?'+':'')+a.delta).fontSize(12).layoutWeight(1)
           Button('撤销').fontSize(12).onClick(()=>this.removeCalibration(a.sceneKey))
         }.width('100%')
-      },(a)=>a.sceneKey)
+      },(a: SceneAdjustment)=>a.sceneKey)
       Text('天气数据来源：Open-Meteo（CC BY 4.0）；请核实发布及商用许可。').fontSize(12).fontColor('#667479')
       Text('个人资料、行程与体感反馈保存在设备本地；网络仅查询城市级天气。').fontSize(12).fontColor('#667479')
       if(this.mode==='live') {

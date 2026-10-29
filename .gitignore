@@ -1,19 +1,21 @@
-# Node
+# Dependencies
+oh_modules/
 node_modules/
 
-# Compiled TypeScript (npm run build:core)
-/build/
-
-# DevEco Studio / HarmonyOS build artifacts
-.hvigor/
-oh_modules/
-.idea/
+# Build outputs
+**/build/
+.cxx/
 .preview/
-entry/build/
-local.properties
-*.hap
-*.app
+.hvigor/
 
-# OS
-.DS_Store
-Thumbs.db
+# Local IDE settings
+.idea/
+local.properties
+
+# Secrets and signing keys
+.env
+.env.*
+*.p12
+*.p7b
+*.pem
+*.key
