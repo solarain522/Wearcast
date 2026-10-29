@@ -50,7 +50,22 @@ async function fetchWeather(city,date) {
         const weather=adaptOpenMeteo(await r.json(),city.id,new Date().toISOString());
         cache.set(cacheKey,{weather,storedAt:Date.now()});
         return weather;
-      } catch(e){lastErr=e;if(e instanceof InvalidUpstream)break;}finally{clearTimeout(timeout);}
+      } catch (e) {
+        lastErr = e;
+
+        console.error('[Open-Meteo Error]', {
+          cityId: city.id,
+          date: date,
+          attempt: attempt + 1,
+          message: e instanceof Error ? e.message : String(e),
+          cause: e?.cause?.message ?? null,
+          causeCode: e?.cause?.code ?? null
+        });
+
+        if (e instanceof InvalidUpstream) break;
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     if(saved && Date.now()-Date.parse(saved.weather.fetchedAt)<=180*60000)return saved.weather;
     throw lastErr;
