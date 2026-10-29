@@ -1,0 +1,19 @@
+# Node
+node_modules/
+
+# Compiled TypeScript (npm run build:core)
+/build/
+
+# DevEco Studio / HarmonyOS build artifacts
+.hvigor/
+oh_modules/
+.idea/
+.preview/
+entry/build/
+local.properties
+*.hap
+*.app
+
+# OS
+.DS_Store
+Thumbs.db

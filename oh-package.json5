@@ -1,0 +1,1 @@
+{"name":"wearcast","version":"0.1.0","description":"Wearcast HarmonyOS application","main":"","author":"Wearcast Team","license":"UNLICENSED","dependencies":{},"devDependencies":{"@ohos/hvigor":"5.0.0","@ohos/hvigor-ohos-plugin":"5.0.0"}}

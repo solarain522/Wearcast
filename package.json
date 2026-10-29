@@ -1,0 +1,11 @@
+{
+  "name":"wearcast-project","version":"0.1.0","private":true,
+  "scripts":{
+    "build:core":"tsc -p tsconfig.core.json",
+    "test":"npm run build:core && node --test tests/*.test.mjs",
+    "server":"node server/index.mjs",
+    "check:sync":"node scripts/check-sync.mjs"
+  },
+  "devDependencies":{"typescript":"^5.8.3"},
+  "engines":{"node":">=20"}
+}

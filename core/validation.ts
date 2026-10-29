@@ -1,0 +1,52 @@
+import { Segment, RoutineSegment, WeatherEnvelope } from './models';
+export function toChinaDate(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  return new Date(t + 8 * 3600000).toISOString().slice(0,10);
+}
+export function chinaNowDate(): string { return toChinaDate(new Date().toISOString()); }
+export function isISOOffset(iso: string): boolean {
+  return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(iso) && Number.isFinite(Date.parse(iso));
+}
+export function asChinaTimestamp(date: string, hhmm: string): string {
+  return date + 'T' + hhmm + ':00+08:00';
+}
+export function expandRoutine(date: string, routine: RoutineSegment[]): Segment[] {
+  const result: Segment[] = [];
+  for (let i=0;i<routine.length;i++) {
+    const r = routine[i];
+    result.push({ id:r.id, label:r.label, start:asChinaTimestamp(date,r.startHHmm), end:asChinaTimestamp(date,r.endHHmm),
+      environment:r.environment, outdoorMinutes:r.environment==='indoor'?0:r.outdoorMinutes,
+      activity:r.activity,transport:r.transport,indoorClimate:r.indoorClimate,dressCode:r.dressCode });
+  }
+  return result;
+}
+export function validateSegments(date: string, segments: Segment[]): string[] {
+  const errors: string[] = [];
+  if (segments.length > 3) errors.push('最多设置三段活动');
+  const sorted = segments.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  for (let i=0;i<sorted.length;i++) {
+    const s=sorted[i]; const a=Date.parse(s.start);const b=Date.parse(s.end);
+    if (!s.id || !s.label.trim()) errors.push('活动缺少名称或 ID');
+    if (!isISOOffset(s.start)||!isISOOffset(s.end)||!(b>a)) errors.push(s.label+'：结束必须晚于开始');
+    if (toChinaDate(s.start)!==date || toChinaDate(new Date(b-1).toISOString())!==date) errors.push(s.label+'：跨午夜需要拆分');
+    if (!Number.isInteger(s.outdoorMinutes)||s.outdoorMinutes<0||s.outdoorMinutes>(b-a)/60000) errors.push(s.label+'：室外时长超出范围');
+    if (s.environment==='indoor' && s.outdoorMinutes!==0) errors.push(s.label+'：纯室内时长必须为零');
+    if (i>0 && Date.parse(sorted[i-1].end)>a) errors.push('活动时段不能重叠');
+  }
+  return errors;
+}
+export function validateWeather(weather: WeatherEnvelope): boolean {
+  if (!weather || weather.timeZone!=='Asia/Shanghai'|| !isISOOffset(weather.fetchedAt)) return false;
+  let last=-Infinity;
+  for(let i=0;i<weather.hourly.length;i++) {
+    const h=weather.hourly[i];const t=Date.parse(h.time);
+    if(!isISOOffset(h.time)||t<=last) return false;
+    last=t;
+    if(h.temperatureC!==null && (!Number.isFinite(h.temperatureC)||h.temperatureC< -100||h.temperatureC>70)) return false;
+    if(h.windSpeedMs!==null && (!Number.isFinite(h.windSpeedMs)||h.windSpeedMs<0)) return false;
+    if(h.precipitationMm!==null && (!Number.isFinite(h.precipitationMm)||h.precipitationMm<0)) return false;
+    if(h.precipitationProbability!==null && (!Number.isFinite(h.precipitationProbability)||h.precipitationProbability<0||h.precipitationProbability>1)) return false;
+  }
+  return true;
+}

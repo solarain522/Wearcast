@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "ruleVersion": "cq-rules-0.1",
+  "temperatureBands": {
+    "gte25": 0,
+    "gte19": 1,
+    "gte12": 2,
+    "gte5": 3,
+    "below5": 4
+  },
+  "rainProbabilityThreshold": 0.4,
+  "strongRainMm": 5,
+  "windMs": 5.5,
+  "cyclingWindMs": 3.4
+}

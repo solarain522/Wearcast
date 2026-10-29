@@ -1,0 +1,162 @@
+
+> wearcast-project@0.1.0 test
+> npm run build:core && node --test tests/*.test.mjs
+
+
+> wearcast-project@0.1.0 build:core
+> tsc -p tsconfig.core.json
+
+TAP version 13
+# Subtest: S14 temperature bands include exact boundaries
+ok 1 - S14 temperature bands include exact boundaries
+  ---
+  duration_ms: 2.080065
+  type: 'test'
+  ...
+# Subtest: S01 hour-aligned layers and evening rain
+ok 2 - S01 hour-aligned layers and evening rain
+  ---
+  duration_ms: 52.471574
+  type: 'test'
+  ...
+# Subtest: S02 different thermal preferences monotonic in demand in a fixed scene
+ok 3 - S02 different thermal preferences monotonic in demand in a fixed scene
+  ---
+  duration_ms: 6.580314
+  type: 'test'
+  ...
+# Subtest: S03 indoors never causes umbrella or outdoor wind protection
+ok 4 - S03 indoors never causes umbrella or outdoor wind protection
+  ---
+  duration_ms: 0.44323
+  type: 'test'
+  ...
+# Subtest: S04 cycle rain does not suggest umbrella, asks for suitable rain protection
+ok 5 - S04 cycle rain does not suggest umbrella, asks for suitable rain protection
+  ---
+  duration_ms: 0.744659
+  type: 'test'
+  ...
+# Subtest: S05 unknown rain does not become no-rain assertion
+ok 6 - S05 unknown rain does not become no-rain assertion
+  ---
+  duration_ms: 1.354445
+  type: 'test'
+  ...
+# Subtest: S06 hard exclusion of every outer conflicts instead of silently overriding
+ok 7 - S06 hard exclusion of every outer conflicts instead of silently overriding
+  ---
+  duration_ms: 0.523107
+  type: 'test'
+  ...
+# Subtest: S07 late night temperature cannot dominate morning
+ok 8 - S07 late night temperature cannot dominate morning
+  ---
+  duration_ms: 0.536147
+  type: 'test'
+  ...
+# Subtest: S08 missing temperature marks partial and avoids asserting complete result
+ok 9 - S08 missing temperature marks partial and avoids asserting complete result
+  ---
+  duration_ms: 0.889524
+  type: 'test'
+  ...
+# Subtest: S09/S10 weather freshness thresholds and clock skew
+ok 10 - S09/S10 weather freshness thresholds and clock skew
+  ---
+  duration_ms: 0.863935
+  type: 'test'
+  ...
+# Subtest: S11 malformed activity is rejected
+ok 11 - S11 malformed activity is rejected
+  ---
+  duration_ms: 0.449665
+  type: 'test'
+  ...
+# Subtest: S12 past segments omitted from recalculated timeline
+ok 12 - S12 past segments omitted from recalculated timeline
+  ---
+  duration_ms: 3.120398
+  type: 'test'
+  ...
+# Subtest: S15 same input and version yields stable content
+ok 13 - S15 same input and version yields stable content
+  ---
+  duration_ms: 1.0325
+  type: 'test'
+  ...
+# Subtest: S16 general mode is explicitly limited and has no invented activity
+ok 14 - S16 general mode is explicitly limited and has no invented activity
+  ---
+  duration_ms: 0.321513
+  type: 'test'
+  ...
+# Subtest: R09 alternative never contains long term or today excluded category
+ok 15 - R09 alternative never contains long term or today excluded category
+  ---
+  duration_ms: 0.289602
+  type: 'test'
+  ...
+# Subtest: S17-S20 calibration deduplicates days, requires live followed matching snapshots, confirmation
+ok 16 - S17-S20 calibration deduplicates days, requires live followed matching snapshots, confirmation
+  ---
+  duration_ms: 2.303158
+  type: 'test'
+  ...
+# Subtest: R07 reasons only appear for matching input conditions
+ok 17 - R07 reasons only appear for matching input conditions
+  ---
+  duration_ms: 0.53605
+  type: 'test'
+  ...
+# Subtest: smart casual dress code is a hard category filter
+ok 18 - smart casual dress code is a hard category filter
+  ---
+  duration_ms: 0.261093
+  type: 'test'
+  ...
+# Subtest: S24 unavailable weather cannot masquerade as valid daily forecast
+ok 19 - S24 unavailable weather cannot masquerade as valid daily forecast
+  ---
+  duration_ms: 0.576393
+  type: 'test'
+  ...
+# Subtest: adapter preserves units, probability, prior-hour precipitation mapping and fetchedAt
+ok 20 - adapter preserves units, probability, prior-hour precipitation mapping and fetchedAt
+  ---
+  duration_ms: 1.715159
+  type: 'test'
+  ...
+# Subtest: adapter rejects unexpected units instead of silently producing wrong values
+ok 21 - adapter rejects unexpected units instead of silently producing wrong values
+  ---
+  duration_ms: 0.502585
+  type: 'test'
+  ...
+# Subtest: allowed date window is bounded
+ok 22 - allowed date window is bounded
+  ---
+  duration_ms: 1.198054
+  type: 'test'
+  ...
+# Subtest: local API health, cities and error format (no upstream required)
+ok 23 - local API health, cities and error format (no upstream required)
+  ---
+  duration_ms: 64.11988
+  type: 'test'
+  ...
+# Subtest: S22 repeated weather requests share cache without resetting fetchedAt
+ok 24 - S22 repeated weather requests share cache without resetting fetchedAt
+  ---
+  duration_ms: 40.029511
+  type: 'test'
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 347.415248

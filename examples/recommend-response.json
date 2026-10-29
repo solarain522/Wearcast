@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "id": "rec-2026-10-29-8dee6788",
+  "inputRevision": 1,
+  "ruleVersion": "cq-rules-0.1",
+  "generatedAt": "2026-10-29T07:00:00+08:00",
+  "targetDate": "2026-10-29",
+  "cityId": "cn-hangzhou",
+  "sourceMode": "demo",
+  "status": "ok",
+  "dataStatus": "fresh",
+  "weatherFetchedAt": "2026-10-29T07:00:00+08:00",
+  "outfit": {
+    "templateId": "O2-rainShellOuter",
+    "base": [
+      {
+        "categoryId": "shortSleeve",
+        "label": "短袖打底",
+        "requiredAttributes": []
+      }
+    ],
+    "outer": [
+      {
+        "categoryId": "rainShellOuter",
+        "label": "防雨挡风外套",
+        "requiredAttributes": [
+          "挡风",
+          "防雨"
+        ]
+      }
+    ],
+    "bottoms": [
+      {
+        "categoryId": "trousers",
+        "label": "长裤",
+        "requiredAttributes": []
+      }
+    ],
+    "footwear": [
+      {
+        "categoryId": "closedShoes",
+        "label": "包覆式日常鞋",
+        "requiredAttributes": []
+      }
+    ]
+  },
+  "carry": [
+    {
+      "categoryId": "umbrella",
+      "label": "雨伞",
+      "requiredAttributes": []
+    }
+  ],
+  "timeline": [
+    {
+      "segmentId": "s1",
+      "start": "2026-10-29T08:00:00+08:00",
+      "end": "2026-10-29T09:00:00+08:00",
+      "actions": [
+        "穿上外套"
+      ],
+      "note": "早间通勤：已结合该时段天气",
+      "reasonCodes": [
+        "WIND_CYCLING"
+      ]
+    },
+    {
+      "segmentId": "s2",
+      "start": "2026-10-29T13:00:00+08:00",
+      "end": "2026-10-29T14:00:00+08:00",
+      "actions": [
+        "可脱下外套"
+      ],
+      "note": "午间外出：已结合该时段天气",
+      "reasonCodes": []
+    },
+    {
+      "segmentId": "s3",
+      "start": "2026-10-29T18:00:00+08:00",
+      "end": "2026-10-29T19:00:00+08:00",
+      "actions": [
+        "穿上外套",
+        "随身携带雨具"
+      ],
+      "note": "晚间返程：已结合该时段天气",
+      "reasonCodes": [
+        "RAIN_WINDOW"
+      ]
+    }
+  ],
+  "reasons": [
+    {
+      "code": "TEMP_RANGE",
+      "text": "相关时段温差明显，推荐能增减外层的搭配",
+      "segmentIds": [
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "evidence": {
+        "minNeed": 0,
+        "maxNeed": 2
+      }
+    },
+    {
+      "code": "WIND_CYCLING",
+      "text": "部分户外时段有风，优先考虑挡风属性",
+      "segmentIds": [
+        "s1"
+      ],
+      "evidence": {
+        "wind": true
+      }
+    },
+    {
+      "code": "RAIN_WINDOW",
+      "text": "你实际外出的时段可能降雨，建议准备适用雨具",
+      "segmentIds": [
+        "s3"
+      ],
+      "evidence": {
+        "rain": true
+      }
+    }
+  ],
+  "warnings": [],
+  "conflicts": []
+}

@@ -1,0 +1,10 @@
+{
+  "id": "feedback-test",
+  "recommendationId": "rec-2026-10-29-8dee6788",
+  "segmentId": "s1",
+  "recordedAt": "2026-10-29T09:00:00+08:00",
+  "followed": "yes",
+  "feeling": "cold",
+  "sourceMode": "demo",
+  "reason": null
+}
