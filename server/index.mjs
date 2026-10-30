@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { CITIES, publicCities } from './catalog.mjs';
+import { getPlace, listRegions, searchRegions, catalogMode, regionCount, publicCities } from './catalog.mjs';
 import { adaptOpenMeteo, InvalidUpstream } from './adapter.mjs';
 const PORT=Number(process.env.PORT||8787);
 const TTL=30*60*1000;
@@ -97,8 +97,18 @@ export function createServer() {
       if(q.length>50)return err(res,id,'INVALID_ARGUMENT',400,'城市搜索长度超出限制');
       return response(res,200,{schemaVersion:1,items:publicCities(q)});
     }
+    if(path.pathname==='/v1/regions') {
+      const parentId=path.searchParams.get('parentId')||'';
+      if(parentId && !/^\d{6}$/.test(parentId))return err(res,id,'INVALID_ARGUMENT',400,'无效地区编码');
+      return response(res,200,{schemaVersion:1,catalogMode,regionCount,items:listRegions(parentId)});
+    }
+    if(path.pathname==='/v1/regions/search') {
+      const q=(path.searchParams.get('q')||'').trim();
+      if(q.length<1||q.length>40)return err(res,id,'INVALID_ARGUMENT',400,'请输入 1—40 字符的地区名称');
+      return response(res,200,{schemaVersion:1,catalogMode,regionCount,items:searchRegions(q)});
+    }
     if(path.pathname==='/v1/weather') {
-      const city=CITIES.find(c=>c.id===path.searchParams.get('cityId'));
+      const city=getPlace(path.searchParams.get('cityId'));
       if(!city)return err(res,id,'CITY_NOT_SUPPORTED',404,'暂不支持该城市');
       const date=path.searchParams.get('date')||'';
       if(!/^\d{4}-\d\d-\d\d$/.test(date))return err(res,id,'INVALID_ARGUMENT',400,'日期格式应为 YYYY-MM-DD');
