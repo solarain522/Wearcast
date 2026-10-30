@@ -19,3 +19,9 @@ local.properties
 *.p7b
 *.pem
 *.key
+# Real thermal diary records and generated evaluations are local private data
+benchmarks/private/
+benchmarks/reports/
+benchmarks/field-*.json
+benchmarks/*report*.json
+!benchmarks/field-template.json

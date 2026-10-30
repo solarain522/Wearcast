@@ -125,6 +125,7 @@ export interface ComfortBreakdown {
   feetNeed: number;
   feetProvided: number;
   regionalDiscomfort: RegionalDiscomfort;
+  regionalWarmthBalance: RegionalDiscomfort; // signed relative units: positive = warmer than target
   effectiveTemperatureC: number; // radiative/humidity proxy, not apparent temp/UTCI
   heatBurdenPenalty: number;
   discomfort: number; // relative heuristic cost; not probability, PMV, or PPD
