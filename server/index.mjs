@@ -122,7 +122,15 @@ export function createServer() {
         return response(res,200,{schemaVersion:1,requestId:id,suggestion});
       }catch(e) {
         const status=[400,413,415].includes(e?.status)?e.status:503;
-        console.warn(JSON.stringify({requestId:id,feature:'garment_vision',code:status}));
+        console.error(JSON.stringify({
+          requestId: id,
+          feature: 'garment_vision',
+          code: status,
+          errorName: e instanceof Error ? e.name : 'Unknown',
+          errorMessage: e instanceof Error ? e.message : String(e),
+          upstreamStatus: typeof e?.status === 'number'
+            ? e.status : null
+        }));
         return err(res,id,'VISION_ERROR',status,status===503?'图像识别暂不可用，请手动填写':e.message,status===503);
       }
     }
