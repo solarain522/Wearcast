@@ -1,4 +1,5 @@
 import {LayerGarment, LayerRole, LegacyWardrobeItem, Zone} from './layered-types';
+import {estimateGarmentDefaults} from './garment-catalog';
 
 const ROLE_ZONE: {[k: string]: Zone} = {
   skin: 'upper', base: 'upper', mid: 'upper', insulation: 'upper', shell: 'upper',
@@ -27,8 +28,7 @@ function finiteOr(value: number | undefined, fallback: number): number {
 export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
   const result: LayerGarment[] = [];
   for (const item of items) {
-    const warmth = item.warmth === '厚款' ? 2.35 : item.warmth === '薄款' ? 0.75 : 1.45;
-    const bulk = item.warmth === '厚款' ? 1.9 : item.warmth === '薄款' ? 0.65 : 1.15;
+    const defaults = estimateGarmentDefaults(item.category,item.subtypeId,item.warmth,item.liningId);
     let role: LayerRole;
     if (item.category === 'top') {
       role = item.warmth === '厚款' ? 'insulation' : item.warmth === '适中' ? 'mid' : 'base';
@@ -41,23 +41,29 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
     } else {
       continue; // accessories will enter V2 after their effects are modelled
     }
+    if (defaults.role !== undefined) role = defaults.role;
     if (item.layerRole !== undefined) role = item.layerRole;
     const zone = ROLE_ZONE[role];
     if (zone === undefined) continue;
-    const cap = role === 'skin' || role === 'lowerBase' ? 0 :
+    const roleCap = role === 'skin' || role === 'lowerBase' ? 0 :
       role === 'shell' || role === 'lowerShell' ? 5 :
       role === 'insulation' ? 3.8 : role === 'shoes' ? 0 :
       role === 'mid' ? 2.4 : role === 'lowerOuter' ? 2.2 : 1.2;
     result.push({
       id: item.id, name: item.name, zone, role,
-      warmth: Math.max(0,finiteOr(item.warmthUnits, warmth)),
-      bulk: Math.max(0,finiteOr(item.bulk, bulk)),
-      maxInnerBulk: Math.max(0,finiteOr(item.maxInnerBulk,cap)),
-      carryUnits: Math.max(0,finiteOr(item.carryUnits,bulk)),
-      breathability: item.breathability !== undefined ? item.breathability : 0.5, // unknown: neutral heuristic
-      armCoverage: item.armCoverage,
-      legCoverage: item.legCoverage,
-      footCoverage: item.footCoverage,
+      warmth: Math.max(0,finiteOr(item.warmthUnits,defaults.warmth)),
+      bulk: Math.max(0,finiteOr(item.bulk,defaults.bulk)),
+      maxInnerBulk: Math.max(0,finiteOr(item.maxInnerBulk,
+        item.layerRole===undefined&&defaults.role===role&&defaults.innerCapacity!==undefined?
+          defaults.innerCapacity:roleCap)),
+      carryUnits: Math.max(0,finiteOr(item.carryUnits,finiteOr(item.bulk,defaults.bulk))),
+      breathability: item.breathability !== undefined ? item.breathability : defaults.breathability,
+      armCoverage: item.armCoverage !== undefined ? item.armCoverage :
+        zone==='upper' ? defaults.coverage : undefined,
+      legCoverage: item.legCoverage !== undefined ? item.legCoverage :
+        zone==='lower' ? defaults.coverage : undefined,
+      footCoverage: item.footCoverage !== undefined ? item.footCoverage :
+        zone==='feet' ? defaults.coverage : undefined,
       changePrivacy: role === 'skin' || role === 'base' || role === 'lowerBase' ||
         role === 'lowerOuter' || role === 'shoes' ? 'private' : 'easy',
       windproof: item.windproof === true, rainproof: item.rainproof === true,

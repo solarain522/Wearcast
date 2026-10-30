@@ -1,4 +1,12 @@
 // Wearcast / schemaVersion 1. Keep this module dependency-free for ArkTS and Node tests.
+import { ThermalCalibration } from './layered-types';
+export type QuickStatus = 'indoor' | 'outdoor' | 'walk' | 'cycle' | 'sit' | 'active' |
+  'formal' | 'coolIndoor' | 'warmIndoor' | 'noChange' | 'privateChange';
+export interface QuickBlock {
+  id: string; startHHmm: string; endHHmm: string;
+  minTempC: number | null; maxTempC: number | null;
+  statuses: QuickStatus[];
+}
 export type Thermal = 'coldSensitive' | 'neutral' | 'heatSensitive';
 export type Environment = 'indoor' | 'outdoor' | 'mixed';
 export type Transport = 'none' | 'walk' | 'cycle' | 'transit' | 'car';
@@ -79,4 +87,8 @@ export interface LocalState {
   routine: RoutineSegment[]; dailyDate: string; dailySegments: Segment[] | null;
   snapshots: RecommendationSnapshot[]; feedback: Feedback[];
   adjustments: SceneAdjustment[]; weatherCache: WeatherEnvelope[];
+  promptSeenDate?: string; quickDate?: string; quickBlocks?: QuickBlock[];
+  todayInputDate?: string; todayInput?: 'quick' | 'schedule';
+  plannerCarryUnits?: number; plannerActionCost?: number;
+  layeredCalibration?: ThermalCalibration;
 }

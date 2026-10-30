@@ -2,9 +2,10 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { getPlace, listRegions, searchRegions, catalogMode, regionCount, publicCities } from './catalog.mjs';
 import { adaptOpenMeteo, InvalidUpstream } from './adapter.mjs';
+import {analyzeGarmentPhoto, validateVisionImage, MAX_REQUEST_BYTES} from './garment-vision.mjs';
 const PORT=Number(process.env.PORT||8787);
 const TTL=30*60*1000;
-const cache=new Map(),pending=new Map(),limits=new Map();
+const cache=new Map(),pending=new Map(),limits=new Map(),visionLimits=new Map();
 export function chinaDate(now=new Date()) {return new Date(now.getTime()+8*3600000).toISOString().slice(0,10);}
 export function dateAllowed(date,today=chinaDate()) {
   if(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z')))return false;
@@ -25,6 +26,23 @@ function limit(ip) {
   // opportunistic cleanup avoids unbounded accumulation
   if(limits.size>10000) for(const [key,val] of limits) if(val.until<now)limits.delete(key);
   return prev.count<=30;
+}
+function visionLimit(ip) {
+  const now=Date.now();const prev=visionLimits.get(ip)||{until:now+3600000,count:0};
+  if(now>=prev.until){prev.until=now+3600000;prev.count=0;}
+  prev.count++;visionLimits.set(ip,prev);
+  if(visionLimits.size>2000)for(const [key,v] of visionLimits)if(v.until<now)visionLimits.delete(key);
+  return prev.count<=8;
+}
+async function readJsonBody(req,maxBytes) {
+  let size=0;const parts=[];
+  for await(const chunk of req) {
+    size+=chunk.length;
+    if(size>maxBytes)throw Object.assign(new Error('照片最大 4 MB'),{status:413});
+    parts.push(chunk);
+  }
+  try {return JSON.parse(Buffer.concat(parts).toString('utf8'));}
+  catch(_e){throw Object.assign(new Error('请求数据格式错误'),{status:400});}
 }
 function upstreamUrl(city,date) {
   const url = new URL(
@@ -90,7 +108,25 @@ export function createServer() {
     const now=Date.now();const ip=req.socket.remoteAddress||'unknown';
     res.setHeader('X-Request-Id',id);
     if(!limit(ip))return err(res,id,'RATE_LIMITED',429,'请求过于频繁，请稍后重试',true,{'Retry-After':'60'});
-    if(req.method!=='GET')return err(res,id,'INVALID_ARGUMENT',400,'仅支持 GET');
+    if(path.pathname==='/v1/garments/analyze' && req.method==='POST') {
+      // Off until the project owner explicitly enables and funds the Doubao image service.
+      if(process.env.WARDROBE_VISION_ENABLED!=='true'||!process.env.ARK_API_KEY)
+        return err(res,id,'VISION_DISABLED',503,'AI 衣物识别尚未在服务器启用');
+      if(!visionLimit(ip))return err(res,id,'VISION_RATE_LIMITED',429,'图片识别次数过多，请稍后重试');
+      if(!String(req.headers['content-type']||'').startsWith('application/json'))
+        return err(res,id,'INVALID_ARGUMENT',415,'请求类型须为 application/json');
+      try {
+        const body=await readJsonBody(req,MAX_REQUEST_BYTES);
+        const image=validateVisionImage(body);
+        const suggestion=await analyzeGarmentPhoto(image);
+        return response(res,200,{schemaVersion:1,requestId:id,suggestion});
+      }catch(e) {
+        const status=[400,413,415].includes(e?.status)?e.status:503;
+        console.warn(JSON.stringify({requestId:id,feature:'garment_vision',code:status}));
+        return err(res,id,'VISION_ERROR',status,status===503?'图像识别暂不可用，请手动填写':e.message,status===503);
+      }
+    }
+    if(req.method!=='GET')return err(res,id,'INVALID_ARGUMENT',405,'仅支持 GET（图片识别使用 POST）');
     if(path.pathname==='/health')return response(res,200,{status:'ok',schemaVersion:1});
     if(path.pathname==='/v1/cities') {
       const q=path.searchParams.get('q')||'';

@@ -1,3 +1,7 @@
+> **2026-10-31 豆包识别更新**：视觉模型服务端改为火山方舟豆包 API，按 [`docs/DOUBAO-SETUP.md`](docs/DOUBAO-SETUP.md) 配置和本地测试；未进行真实模型调用或 DevEco 编译验收。
+
+> **2026-10-30 UI 更新**：已接入每日首次打开的全屏状态选择、逐小时气温分段、时段多选，以及 V2.3 真实衣柜分层穿搭显示（含条件式室内穿脱、压测与显式体感调整）。原「安排」和 V1 类别参考仍保留。详见 [`docs/QUICK-START-AND-LAYERED-UI.md`](docs/QUICK-START-AND-LAYERED-UI.md)。已通过 97 项 Node 测试，但 ArkUI **尚未经过 DevEco 构建和真机测试**。下文旧版「实现状况」为历史基线，新增进展以此说明为准。
+
 # Wearcast · 鸿蒙天气与行程驱动穿衣规划应用
 
 **源码草案 v0.1.0（2026-10-29）**。项目正式名称为 **Wearcast**，原规划文档中名称「穿晴」已替换于本工程附带的参考文件。`schemaVersion=1`、`ruleVersion=cq-rules-0.1` 为沿用原数据契约的版本标识。

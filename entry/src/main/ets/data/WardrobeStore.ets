@@ -1,15 +1,19 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { LayerRole } from '../domain/layered-types';
 
 // This metadata is independent of weather snapshots and recommendation history.
 // Original photos are copied to the app's persistent files directory, never put
-// in Preferences or sent to the weather backend.
+// in Preferences. AI recognition sends a temporary copy only after the user opts in.
 export interface WardrobeItem {
   id: string;
   name: string;
   category: string;
   warmth: string;
+  // New optional fields; legacy wardrobe entries do not require migration.
+  subtypeId?: string;
+  liningId?: string;
   color: string;
   note: string;
   photoPath: string;
@@ -18,6 +22,16 @@ export interface WardrobeItem {
   rainproof?: boolean;
   rainReady?: boolean;
   smartCasual?: boolean;
+  layerRole?: LayerRole;
+  status?: 'ready' | 'unavailable';
+  warmthUnits?: number;
+  bulk?: number;
+  maxInnerBulk?: number;
+  carryUnits?: number;
+  breathability?: number;
+  armCoverage?: number;
+  legCoverage?: number;
+  footCoverage?: number;
   createdAt: string;
 }
 

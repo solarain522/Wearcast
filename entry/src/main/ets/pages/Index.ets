@@ -7,15 +7,27 @@ import { WeatherClient, API_BASE_URL } from '../data/WeatherClient';
 import { RegionClient, RegionOption } from '../data/RegionClient';
 import { detectAdministrativeArea, LocationCandidate } from '../data/LocationService';
 import { demoWeather } from '../data/DemoWeather';
-import { LocalState, Profile, RecommendRequest, Recommendation, WeatherEnvelope, RoutineSegment, Segment, Feedback, Conflict, Warning, Reason, TimelineItem, Garment, SceneAdjustment } from '../domain/models';
+import { LocalState, Profile, RecommendRequest, Recommendation, WeatherEnvelope, RoutineSegment, Segment, Feedback, Conflict, Warning, Reason, TimelineItem, Garment, SceneAdjustment, QuickBlock, QuickStatus } from '../domain/models';
 import { SCHEMA_VERSION, CLOTHES, garment } from '../domain/config';
 import { chinaNowDate, expandRoutine, validateSegments, toChinaDate } from '../domain/validation';
 import { recommend } from '../domain/recommend';
 import { proposeCalibration, upsertFeedback, acceptCalibration, CalibrationCandidate } from '../domain/calibration';
+import { makeQuickBlocks, toggleQuickStatus, buildQuickPlanRequest, suggestIndoorAdjustments, ConditionalIndoorTip } from '../domain/quick-scenes';
+import { LayeredOutfitPlan, PlannedScene, BodyRegion, ThermalFeedback, StressScenarioResult, PlannerPreference } from '../domain/layered-types';
+import { adaptV1ToLayered } from '../domain/layered-adapter';
+import { planLayeredOutfit } from '../domain/outfit-planner';
+import { applyThermalFeedback } from '../domain/calibrate-comfort';
 
 interface CityOption { id:string;name:string;region:string }
 interface FeedbackChoice { recommendationId:string; segmentId:string; label:string }
 interface WardrobeSelection { slotKey:string; itemId:string }
+interface QuickChoiceOption {id:QuickStatus;label:string}
+const QUICK_ENV:QuickChoiceOption[]=[{id:'indoor',label:'在室内'},{id:'outdoor',label:'在室外'},
+  {id:'coolIndoor',label:'室内空调偏冷'},{id:'warmIndoor',label:'室内偏暖'}];
+const QUICK_ACTION:QuickChoiceOption[]=[{id:'sit',label:'久坐 / 静坐'},{id:'walk',label:'步行 / 通勤'},
+  {id:'cycle',label:'骑行'},{id:'active',label:'运动 / 较活跃'},{id:'formal',label:'需要稍正式'}];
+const QUICK_CHANGE:QuickChoiceOption[]=[{id:'noChange',label:'不方便穿脱'},
+  {id:'privateChange',label:'可以私下换衣'}];
 const CITY_LIST:CityOption[]=[
   {id:'cn-beijing',name:'北京',region:'北京'},{id:'cn-shanghai',name:'上海',region:'上海'},
   {id:'cn-hangzhou',name:'杭州',region:'浙江'},{id:'cn-xian',name:'西安',region:'陕西'},
@@ -29,6 +41,7 @@ function emptyRoutine():RoutineSegment {
     outdoorMinutes:20,activity:'light',transport:'walk',indoorClimate:'unknown',dressCode:'casual'};
 }
 function reportTime(iso:string):string {return iso.length>=16?iso.slice(11,16):iso;}
+function chinaClock(iso:string):string {return new Date(Date.parse(iso)+8*3600000).toISOString().slice(11,16);}
 function allGarments(r:Recommendation):string[] {
   if(!r.outfit)return [];
   return r.outfit.base.concat(r.outfit.outer,r.outfit.bottoms,r.outfit.footwear).map(x=>x.categoryId);
@@ -59,6 +72,7 @@ struct Index {
   @State private state:LocalState=blankState();
   @State private current:Recommendation|null=null;
   @State private loading:boolean=true;
+  @State private initializing:boolean=true;
   @State private mode:string='live';
   @State private tab:number=0;
   @State private notice:string='';
@@ -97,8 +111,26 @@ struct Index {
   @State private wardrobeMessage:string='';
   @State private clearConfirm:boolean=false;
   @State private candidates:CalibrationCandidate[]=[];
+  @State private quickPromptOpen:boolean=false;
+  @State private quickDraft:QuickBlock[]=[];
+  @State private layered:LayeredOutfitPlan|null=null;
+  @State private layeredWarnings:string[]=[];
+  @State private layeredSource:string='';
+  @State private layeredExcludes:string[]=[];
+  @State private indoorTips:ConditionalIndoorTip[]=[];
+  @State private showLayeredValidation:boolean=false;
+  @State private layeredFeedbackOpen:boolean=false;
+  @State private layeredFeedbackSceneId:string='';
+  @State private layeredFeeling: 'tooCold' | 'slightlyCold' | 'comfortable' | 'slightlyHot' | 'tooHot' = 'comfortable';
+  @State private layeredRegion:BodyRegion|'overall'='overall';
+  @State private layeredWornConfirmed:boolean=false;
 
   aboutToAppear():void {this.initialize();}
+  onPageShow():void {
+    if(!this.loading && !this.quickPromptOpen && this.state.profile && this.state.promptSeenDate!==chinaNowDate()) {
+      this.refresh().then(()=>{if(!this.quickPromptOpen)this.openQuickPrompt();});
+    }
+  }
   private async initialize():Promise<void> {
     const context=this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.store=new LocalStore(context);
@@ -111,9 +143,10 @@ struct Index {
         this.chosenCityLabel=this.state.profile.cityLabel || CITY_LIST.find(x=>x.id===this.chosenCity)?.name || this.chosenCity;
         this.chosenThermal=this.state.profile.thermalPreference;
         await this.refresh();
+        if(this.state.promptSeenDate!==chinaNowDate())this.openQuickPrompt();
       }
     } catch(_e) {this.notice='本地记录读取失败，可重新设置资料';}
-    this.loading=false;
+    this.loading=false;this.initializing=false;
   }
   // Loading on return from the wardrobe tab keeps edits in sync without
   // requiring the wardrobe editor to share mutable state with the today page.
@@ -128,6 +161,8 @@ struct Index {
       this.wardrobeSelections=this.wardrobeSelections.filter((choice:WardrobeSelection)=>
         result.some((item:WardrobeItem)=>item.id===choice.itemId));
       this.wardrobeMessage='';
+      const weather=this.cachedWeatherForToday();
+      if(weather)this.rebuildLayered(weather);
     } catch(_e) {
       if(ticket===this.wardrobeLoadSequence)this.wardrobeMessage='读取衣柜失败，返回衣柜页重试';
     }
@@ -162,9 +197,128 @@ struct Index {
       try {await this.store.save(this.mode,next);}catch(_e){this.notice='本地保存失败，请检查设备存储空间';}
     }
   }
+  private cachedWeatherForToday():WeatherEnvelope|null {
+    const today=chinaNowDate();
+    return this.state.weatherCache.find(w=>w.cityId===this.state.profile?.cityId &&
+      w.sourceMode===this.mode && w.hourly.some(h=>toChinaDate(h.time)===today)) || null;
+  }
+  private usingQuickToday():boolean {
+    const date=chinaNowDate();
+    return this.state.todayInputDate===date && this.state.todayInput==='quick' &&
+      this.state.quickDate===date && (this.state.quickBlocks||[]).length>0;
+  }
+  private openQuickPrompt():void {
+    const date=chinaNowDate();
+    if(this.state.promptSeenDate!==date)this.layeredExcludes=[];
+    const previous=this.state.quickDate===date ? (this.state.quickBlocks||[]) : [];
+    this.quickDraft=previous.length?JSON.parse(JSON.stringify(previous)) as QuickBlock[]:
+      makeQuickBlocks(date,this.cachedWeatherForToday());
+    this.quickPromptOpen=true;
+  }
+  private toggleQuick(blockId:string,choice:QuickStatus):void {
+    this.quickDraft=this.quickDraft.map((b:QuickBlock)=>b.id===blockId?toggleQuickStatus(b,choice):b);
+  }
+  private availableLayeredScenes():PlannedScene[] {
+    return this.layered?this.layered.timeline.filter((x:PlannedScene)=>Date.parse(x.startTime)<=Date.now()):[];
+  }
+  private async saveLayeredFeedback():Promise<void> {
+    if(!this.layeredWornConfirmed || !this.availableLayeredScenes().some((x:PlannedScene)=>
+      x.sceneId===this.layeredFeedbackSceneId) || !this.state.profile)return;
+    const preference: PlannerPreference = {thermalBias:this.state.profile.thermalPreference,
+      carryCapacityUnits:this.state.plannerCarryUnits??5,
+      actionCost:this.state.plannerActionCost??0.3,
+      calibration:this.state.layeredCalibration};
+    const updated=applyThermalFeedback(preference,{sensation:this.layeredFeeling,region:this.layeredRegion});
+    const s=this.copyState();s.layeredCalibration=updated.calibration;s.inputRevision++;
+    await this.persist(s);
+    this.layeredFeedbackOpen=false;this.layeredWornConfirmed=false;
+    this.notice='体感已纳入分层穿搭偏好（相对权重调整，可在「我的」重置）';
+    const weather=this.cachedWeatherForToday();if(weather)this.rebuildLayered(weather);
+  }
+  private async clearLayeredCalibration():Promise<void> {
+    const s=this.copyState();s.layeredCalibration=undefined;s.inputRevision++;
+    await this.persist(s);
+    this.notice='分层体感校准已重置';
+    const weather=this.cachedWeatherForToday();if(weather)this.rebuildLayered(weather);
+  }
+  private async savePlannerOption(key:string,value:number):Promise<void> {
+    const s=this.copyState();
+    if(key==='carry')s.plannerCarryUnits=value;
+    else s.plannerActionCost=value;
+    s.inputRevision++;
+    await this.persist(s);
+    const weather=this.cachedWeatherForToday();
+    if(weather)this.rebuildLayered(weather);
+  }
+  private async skipQuickPrompt():Promise<void> {
+    const s=this.copyState();s.promptSeenDate=chinaNowDate();
+    await this.persist(s);this.quickPromptOpen=false;
+  }
+  private async finishQuickPrompt():Promise<void> {
+    if(!this.quickDraft.some((b:QuickBlock)=>b.statuses.length>0)) {
+      await this.skipQuickPrompt();return;
+    }
+    const date=chinaNowDate(),s=this.copyState();
+    s.promptSeenDate=date;s.quickDate=date;s.quickBlocks=this.quickDraft;
+    s.todayInputDate=date;s.todayInput='quick';s.inputRevision++;
+    await this.persist(s);this.quickPromptOpen=false;this.tab=0;
+    const weather=this.cachedWeatherForToday();
+    if(weather)this.rebuildLayered(weather);
+    await this.refresh();
+  }
+  private itemName(id:string):string {
+    return this.wardrobeItems.find((x:WardrobeItem)=>x.id===id)?.name || id;
+  }
+  private names(ids:string[]):string {
+    return ids.map((id:string)=>this.itemName(id)).join('、') || '无';
+  }
+  private indoorGuidanceText(id:string):string {
+    const tip=this.indoorTips.find((x:ConditionalIndoorTip)=>x.blockId===id);
+    if(tip) return '进入室内时可脱：'+this.names(tip.removeIds)+
+      '；再次外出前穿回（按室温 '+tip.indoorTemperatureC+'℃ 估计）';
+    const block=(this.state.quickBlocks||[]).find((b:QuickBlock)=>b.id===id);
+    if(block && block.statuses.includes('indoor') &&
+      (block.statuses.includes('outdoor')||block.statuses.includes('walk')||block.statuses.includes('cycle')))
+      return block.statuses.includes('noChange')?'这一时段标记为不便穿脱，保持当前方案':
+        '这段时间室内外都可能出现，暂无能进一步降低模型不适评分的安全穿脱动作；可根据实际体感调整';
+    return '';
+  }
+  private rebuildLayered(weather:WeatherEnvelope):void {
+    this.layered=null;this.indoorTips=[];this.layeredWarnings=[];this.layeredSource='';
+    if(!this.state.profile)return;
+    if(this.wardrobeItems.length===0) {
+      this.layeredWarnings=['请先在「衣柜」添加上装、下装和鞋履，以启用真实单品分层规划'];return;
+    }
+    if(this.usingQuickToday()) {
+      const built=buildQuickPlanRequest(chinaNowDate(),new Date().toISOString(),
+        this.state.quickBlocks||[],weather,this.state.profile,this.wardrobeItems,this.layeredExcludes,
+        this.state.plannerCarryUnits,this.state.plannerActionCost,this.state.layeredCalibration);
+      this.layeredWarnings=built.warnings;
+      if(built.request) {this.layered=planLayeredOutfit(built.request);this.layeredSource='quick';
+        this.indoorTips=suggestIndoorAdjustments(built.request,this.layered,this.state.quickBlocks||[]);}
+    } else {
+      const built=adaptV1ToLayered(this.makeRequest(weather),this.wardrobeItems,{
+        carryCapacityUnits:this.state.plannerCarryUnits,
+        actionCost:this.state.plannerActionCost
+      });
+      this.layeredWarnings=built.warnings;
+      if(built.request) {built.request.excludedIds=this.layeredExcludes;
+        built.request.preference.calibration=this.state.layeredCalibration;
+        this.layered=planLayeredOutfit(built.request);this.layeredSource='schedule';}
+    }
+    if(this.layered)this.layeredWarnings=this.layeredWarnings.concat(this.layered.warnings);
+  }
+  private excludeLayered(id:string):void {
+    this.layeredExcludes=this.layeredExcludes.includes(id)?this.layeredExcludes.filter(x=>x!==id):
+      this.layeredExcludes.concat(id);
+    const weather=this.cachedWeatherForToday();if(weather)this.rebuildLayered(weather);
+  }
+  private clearLayeredExcludes():void {
+    this.layeredExcludes=[];const weather=this.cachedWeatherForToday();if(weather)this.rebuildLayered(weather);
+  }
   private makeRequest(weather:WeatherEnvelope):RecommendRequest {
     const date=chinaNowDate();
-    const segments:Segment[]=this.state.dailyDate===date&&this.state.dailySegments!==null?
+    const segments:Segment[]=this.usingQuickToday()?[]:this.state.dailyDate===date&&this.state.dailySegments!==null?
       this.state.dailySegments:expandRoutine(date,this.state.routine);
     return {schemaVersion:SCHEMA_VERSION,inputRevision:this.state.inputRevision,
       context:{targetDate:date,now:new Date().toISOString(),timeZone:'Asia/Shanghai',cityId:this.state.profile!.cityId},
@@ -184,6 +338,7 @@ struct Index {
     const cached=s.weatherCache.filter(x=>!(x.cityId===w.cityId&&toChinaDate(x.fetchedAt)===req.context.targetDate));
     cached.push(w);
     s.snapshots=snapshots;s.weatherCache=cached;await this.persist(s);
+    this.rebuildLayered(w);
     this.candidates=proposeCalibration(this.state.feedback,this.state.snapshots,this.state.profile!,this.state.adjustments,new Date().toISOString());
   }
   private async refresh():Promise<void> {
@@ -213,15 +368,23 @@ struct Index {
     s.profile=defaultProfile(this.chosenCity,this.chosenThermal,this.chosenCityLabel);
     await this.persist(s);
     await this.refresh();
+    if(this.state.promptSeenDate!==chinaNowDate())this.openQuickPrompt();
   }
   private async updateProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive',carry:'minimal'|'normal',excluded:string[],regionLabel:string=''):Promise<void> {
     if(!this.state.profile)return;
     const p=JSON.parse(JSON.stringify(this.state.profile)) as Profile;
+    const cityChanged=p.cityId!==city;const carryChanged=p.carryPreference!==carry;
     p.revision++;p.cityId=city;if(regionLabel)p.cityLabel=regionLabel;p.thermalPreference=thermal;p.carryPreference=carry;p.excludedCategories=excluded;
-    this.temporaryExcludes=[];
+    this.temporaryExcludes=[];this.layeredExcludes=[];
     const s=this.copyState();s.profile=p;s.inputRevision++;
+    if(carryChanged)s.plannerCarryUnits=carry==='minimal'?2.2:5;
+    if(cityChanged) {
+      s.quickDate='';s.quickBlocks=[];s.promptSeenDate='';
+      s.todayInputDate='';s.todayInput='schedule';
+    }
     await this.persist(s);
     await this.refresh();
+    if(cityChanged)this.openQuickPrompt();
   }
   // Three independent TextPicker wheels, with server-backed cascading options.
   // Only the selected province and city are requested; the nationwide catalog
@@ -378,7 +541,7 @@ struct Index {
   private async changeMode(next:string):Promise<void> {
     if(!this.store || this.mode===next)return;
     this.sequence++;const currentProfile=this.state.profile;
-    this.mode=next;this.current=null;this.temporaryExcludes=[];this.candidates=[];
+    this.mode=next;this.current=null;this.layered=null;this.layeredExcludes=[];this.temporaryExcludes=[];this.candidates=[];
     let loaded=await this.store.load(next);
     if(next==='demo'&&!loaded.profile&&currentProfile) {
       const copied=JSON.parse(JSON.stringify(currentProfile)) as Profile;
@@ -387,7 +550,7 @@ struct Index {
     this.state=loaded;
     this.wardrobeSelections=[];
     await this.loadWardrobeForToday();
-    if(loaded.profile)await this.refresh();
+    if(loaded.profile) {await this.refresh();if(this.state.promptSeenDate!==chinaNowDate())this.openQuickPrompt();}
   }
   private async savePlan():Promise<void> {
     const list=this.currentPlanList();
@@ -395,7 +558,7 @@ struct Index {
     const err=validateSegments(date,expandRoutine(date,list));
     if(err.length){this.notice=err[0];return;}
     const s=this.copyState();s.inputRevision++;
-    if(this.planMode==='today') {s.dailyDate=date;s.dailySegments=expandRoutine(date,list);}
+    if(this.planMode==='today') {s.dailyDate=date;s.dailySegments=expandRoutine(date,list);s.todayInputDate=date;s.todayInput='schedule';}
     else s.routine=list;
     await this.persist(s);
     this.notice=this.planMode==='today'?'已保存今天的安排，常用安排未修改':'已保存常用安排';
@@ -437,7 +600,7 @@ struct Index {
     const err=validateSegments(chinaNowDate(),expandRoutine(chinaNowDate(),list));
     if(err.length){this.notice=err[0];return;}
     const s=this.copyState();s.inputRevision++;
-    if(this.planMode==='today') {s.dailyDate=chinaNowDate();s.dailySegments=expandRoutine(chinaNowDate(),list);}
+    if(this.planMode==='today') {s.dailyDate=chinaNowDate();s.dailySegments=expandRoutine(chinaNowDate(),list);s.todayInputDate=chinaNowDate();s.todayInput='schedule';}
     else s.routine=list;
     await this.persist(s);
     this.editorOpen=false;this.notice='活动已保存';await this.refresh();
@@ -445,7 +608,7 @@ struct Index {
   private async removeSegment(index:number):Promise<void> {
     const list=this.currentPlanList().filter((_x,i)=>i!==index);
     const s=this.copyState();s.inputRevision++;
-    if(this.planMode==='today') {s.dailyDate=chinaNowDate();s.dailySegments=expandRoutine(chinaNowDate(),list);}
+    if(this.planMode==='today') {s.dailyDate=chinaNowDate();s.dailySegments=expandRoutine(chinaNowDate(),list);s.todayInputDate=chinaNowDate();s.todayInput='schedule';}
     else s.routine=list;
     await this.persist(s);
     await this.refresh();
@@ -514,7 +677,8 @@ struct Index {
     this.sequence++;
     this.state=blankState();this.current=null;this.mode='live';this.tab=0;this.clearConfirm=false;
     this.wardrobeLoadSequence++;this.wardrobeItems=[];this.wardrobeSelections=[];this.wardrobeMessage='';
-    this.candidates=[];this.temporaryExcludes=[];this.notice='本机数据已清除';
+    this.candidates=[];this.temporaryExcludes=[];this.layeredExcludes=[];this.layered=null;
+    this.quickPromptOpen=false;this.notice='本机数据已清除';
   }
   @Builder
   private noticeBar() {
@@ -617,6 +781,159 @@ struct Index {
     }.padding(16).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
   }
   @Builder
+  private quickChoiceRow(block:QuickBlock, choices:QuickChoiceOption[]) {
+    Flex({wrap:FlexWrap.Wrap}) {
+      ForEach(choices,(choice:QuickChoiceOption)=>{
+        ChoiceChip({label:choice.label,selected:block.statuses.includes(choice.id),
+          onChoose:()=>this.toggleQuick(block.id,choice.id)})
+      },(choice:QuickChoiceOption)=>choice.id)
+    }.width('100%')
+  }
+  @Builder
+  private quickPrompt() {
+    Column({space:10}) {
+      Row() {
+        Text('Wearcast').fontWeight(FontWeight.Bold).fontColor('#24655E').fontSize(19)
+        Blank()
+        Button('跳过').fontSize(14).backgroundColor('#E7F0ED').fontColor('#2C655D')
+          .onClick(()=>this.skipQuickPrompt())
+      }.padding({left:22,right:18,top:22,bottom:8}).width('100%')
+      Text('今天，你大概会做什么？').fontSize(25).fontWeight(FontWeight.Bold)
+        .padding({left:22,right:18}).width('100%')
+      Text('按气温划分时段，选中可能出现的状态即可；每个时段可以多选，无需填写行程。')
+        .fontSize(13).fontColor('#647671').padding({left:22,right:18}).width('100%')
+      Scroll() {
+        Column({space:14}) {
+          ForEach(this.quickDraft,(block:QuickBlock,index:number)=>{
+            Column({space:9}) {
+              Row() {
+                Text(String(index+1).padStart(2,'0')).fontSize(13).fontColor('#29756C')
+                Text(block.startHHmm+' – '+block.endHHmm).fontSize(18).fontWeight(FontWeight.Bold)
+                Blank()
+                Text(block.minTempC===null?'气温待更新':block.minTempC===block.maxTempC?
+                  block.minTempC+'℃':block.minTempC+'～'+block.maxTempC+'℃')
+                  .fontSize(13).fontColor('#527872')
+              }.width('100%')
+              Text('这段时间可能待在哪里？').fontSize(12).fontColor('#657777').width('100%')
+              this.quickChoiceRow(block,QUICK_ENV)
+              Text('可能的活动（可多选）').fontSize(12).fontColor('#657777').width('100%')
+              this.quickChoiceRow(block,QUICK_ACTION)
+              Text('穿脱条件（选填）').fontSize(12).fontColor('#657777').width('100%')
+              this.quickChoiceRow(block,QUICK_CHANGE)
+            }.padding(14).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
+          },(block:QuickBlock)=>block.id)
+          Text('同时选室内和室外时，系统会优先考虑室外天气；具体进入室内的穿脱时刻可在「安排」中补充。未选择的时段会按较保守的室外条件估计。')
+            .fontSize(12).fontColor('#687974').width('100%')
+        }.padding({left:16,right:16,top:10,bottom:14}).width('100%')
+      }.layoutWeight(1)
+      Button(this.quickDraft.some((b:QuickBlock)=>b.statuses.length>0)?'生成全天穿搭':'暂不设置，查看一般参考').fontSize(16).backgroundColor('#28766F').width('100%')
+        .onClick(()=>this.finishQuickPrompt())
+        .padding({top:12,bottom:12})
+        .margin({bottom:12})
+    }.height('100%').width('100%').backgroundColor('#F4F7F6')
+  }
+  @Builder
+  private layeredFeedbackForm() {
+    Column({space:9}) {
+      Text('穿后体感反馈 · 分层推荐').fontWeight(FontWeight.Bold).fontSize(15).width('100%')
+      Text('选择已开始的时段；只有实际按推荐衣物穿着时才会更新偏好。')
+        .fontColor('#687C75').fontSize(12).width('100%')
+      Flex({wrap:FlexWrap.Wrap}) {
+        ForEach(this.availableLayeredScenes(),(item:PlannedScene)=>{
+          ChoiceChip({label:chinaClock(item.startTime)+' '+item.scene,
+            selected:this.layeredFeedbackSceneId===item.sceneId,
+            onChoose:()=>this.layeredFeedbackSceneId=item.sceneId})
+        },(item:PlannedScene)=>item.sceneId)
+      }.width('100%')
+      Text('体感').fontSize(12).width('100%')
+      Flex({wrap:FlexWrap.Wrap}) {
+        ChoiceChip({label:'很冷',selected:this.layeredFeeling==='tooCold',onChoose:()=>this.layeredFeeling='tooCold'})
+        ChoiceChip({label:'略冷',selected:this.layeredFeeling==='slightlyCold',onChoose:()=>this.layeredFeeling='slightlyCold'})
+        ChoiceChip({label:'舒适',selected:this.layeredFeeling==='comfortable',onChoose:()=>this.layeredFeeling='comfortable'})
+        ChoiceChip({label:'略热',selected:this.layeredFeeling==='slightlyHot',onChoose:()=>this.layeredFeeling='slightlyHot'})
+        ChoiceChip({label:'很热',selected:this.layeredFeeling==='tooHot',onChoose:()=>this.layeredFeeling='tooHot'})
+      }.width('100%')
+      Text('身体部位').fontSize(12).width('100%')
+      Flex({wrap:FlexWrap.Wrap}) {
+        ChoiceChip({label:'整体',selected:this.layeredRegion==='overall',onChoose:()=>this.layeredRegion='overall'})
+        ChoiceChip({label:'躯干',selected:this.layeredRegion==='torso',onChoose:()=>this.layeredRegion='torso'})
+        ChoiceChip({label:'手臂',selected:this.layeredRegion==='arms',onChoose:()=>this.layeredRegion='arms'})
+        ChoiceChip({label:'腿部',selected:this.layeredRegion==='legs',onChoose:()=>this.layeredRegion='legs'})
+        ChoiceChip({label:'足部',selected:this.layeredRegion==='feet',onChoose:()=>this.layeredRegion='feet'})
+      }.width('100%')
+      Checkbox({name:'actualWorn',group:'feedback'})
+        .select(this.layeredWornConfirmed).onChange((checked:boolean)=>this.layeredWornConfirmed=checked)
+      Text('确认这一时段实际穿着了推荐的衣物').fontSize(12).width('100%')
+      Button('保存体感并更新方案')
+        .enabled(this.layeredWornConfirmed&&this.layeredFeedbackSceneId!=='')
+        .backgroundColor('#28766F').width('100%').onClick(()=>this.saveLayeredFeedback())
+    }.backgroundColor('#F1F7F4').padding(12).borderRadius(12).width('100%')
+  }
+  @Builder
+  private layeredOutfitCard() {
+    if(this.layered && this.layered.status!=='unavailable') {
+      Column({space:11}) {
+        Text('全天分层穿搭 · 真实衣柜').fontSize(19).fontWeight(FontWeight.Bold).width('100%')
+        Text('现在穿：'+this.names(this.layered.initialWornIds)).fontSize(16).fontColor('#19564F').width('100%')
+        Text('随身带：'+this.names(this.layered.initialCarriedIds)).fontSize(14).width('100%')
+        Text('预计穿脱 '+this.layered.totalActions+' 次；全天相对不适评分峰值 '+
+          this.layered.peakDiscomfort.toFixed(1)+'（经验模型，越低越好）')
+          .fontSize(12).fontColor('#6E7979').width('100%')
+        Text('按时段穿脱').fontSize(16).fontWeight(FontWeight.Bold).width('100%')
+        ForEach(this.layered.timeline,(item:PlannedScene)=>{
+          Column({space:5}) {
+            Text(chinaClock(item.startTime)+'–'+chinaClock(item.endTime)+' · '+item.scene)
+              .fontSize(14).fontWeight(FontWeight.Bold).width('100%')
+            if(item.putOnIds.length>0)Text('穿上：'+this.names(item.putOnIds)).fontSize(13).width('100%')
+            if(item.takeOffIds.length>0)Text('脱下：'+this.names(item.takeOffIds)).fontSize(13).width('100%')
+            Text('此时穿着：'+this.names(item.wornIds)).fontSize(13).fontColor('#24635B').width('100%')
+            Text(item.reason).fontSize(12).fontColor('#70807C').width('100%')
+            if(this.indoorGuidanceText(item.sceneId)!=='') {
+              Text(this.indoorGuidanceText(item.sceneId)).fontSize(12)
+                .fontColor('#256E62').width('100%')
+            }
+          }.padding(11).borderRadius(11).backgroundColor('#F2F7F5').width('100%')
+        },(item:PlannedScene)=>item.sceneId)
+        if(this.layered.validation) {
+          Button(this.showLayeredValidation?'收起方案验证':'查看天气波动与模型验证')
+            .backgroundColor('#E7F0ED').fontColor('#275D54').width('100%')
+            .onClick(()=>this.showLayeredValidation=!this.showLayeredValidation)
+          if(this.showLayeredValidation) {
+            Text('固定原穿搭路径的压力测试（天气人为调整，未重新选衣）')
+              .fontSize(12).fontColor('#637871').width('100%')
+            ForEach(this.layered.validation.scenarios,(scenario:StressScenarioResult)=>{
+              Text((scenario.id==='baseline'?'原天气':scenario.id==='cooler'?'低 3℃':
+                scenario.id==='warmer'?'高 3℃':'风速 +4m/s')+
+                ' · 峰值相对不适 '+scenario.peakDiscomfort.toFixed(1))
+                .fontSize(13).width('100%')
+            },(scenario:StressScenarioResult)=>scenario.id)
+            Text('天气敏感时段：'+(this.layered.validation.sensitiveSceneIds.length||0)+' 个；'+
+              '缺少部分输入的场景：'+this.layered.validation.missingSceneData.length+' 个')
+              .fontSize(12).width('100%')
+            Text('以上评分为未经过实际舒适度标定的经验相对量；压测不代表预报概率。')
+              .fontSize(12).fontColor('#81643E').width('100%')
+          }
+        }
+        Button(this.layeredFeedbackOpen?'收起体感反馈':'记录实际体感，个性化调节')
+          .backgroundColor('#E7F0ED').fontColor('#275D54').width('100%')
+          .onClick(()=>this.layeredFeedbackOpen=!this.layeredFeedbackOpen)
+        if(this.layeredFeedbackOpen) {this.layeredFeedbackForm()}
+        Button('重新选择今天的状态').backgroundColor('#28766F').width('100%')
+          .onClick(()=>this.openQuickPrompt())
+        Text('某件衣物今天不想穿？点击临时排除并重新计算').fontSize(12).width('100%')
+        Flex({wrap:FlexWrap.Wrap}) {
+          ForEach(this.layered.wardrobeItemIds,(id:string)=>{
+            ChoiceChip({label:this.itemName(id),selected:this.layeredExcludes.includes(id),
+              onChoose:()=>this.excludeLayered(id)})
+          },(id:string)=>id)
+        }.width('100%')
+        if(this.layeredExcludes.length>0) {
+          Button('恢复全部衣物').fontSize(12).onClick(()=>this.clearLayeredExcludes())
+        }
+      }.padding(16).borderRadius(16).backgroundColor('#FFFFFF').width('100%')
+    }
+  }
+  @Builder
   private today() {
     Column({space:13}) {
       Row() {
@@ -624,22 +941,40 @@ struct Index {
         Blank()
         Button('刷新').fontSize(13).onClick(()=>this.refresh())
       }.width('100%')
+      Row() {
+        Text(this.usingQuickToday()?'今日输入：快速状态':'今日输入：精细安排 / 一般参考')
+          .fontSize(12).fontColor('#61756F').layoutWeight(1)
+        Button('快速选择').fontSize(12).backgroundColor('#DFEDE8').fontColor('#24665E')
+          .onClick(()=>this.openQuickPrompt())
+      }.width('100%')
+      if(this.mode==='demo')Text('演示天气 · 非真实预报').fontSize(12).fontColor('#A15B30')
       if(this.loading) { Text('正在检查天气与穿衣方案…').fontColor('#67777B') }
+      if(this.layered && this.layered.status!=='unavailable') {this.layeredOutfitCard()}
+      if(this.usingQuickToday() && (!this.layered || this.layered.status==='unavailable')) {
+        Text('当前只能提供类别级参考；完整真实单品方案需要衣柜中具备可叠穿的上装、下装和鞋履。')
+          .fontSize(13).fontColor('#8A5D36').width('100%')
+        Button('去完善衣柜').fontSize(13).onClick(()=>this.openTab(2))
+      }
+      if(this.layeredWarnings.length>0) {
+        ForEach(this.layeredWarnings,(warning:string,index:number)=>{
+          Text('提示：'+warning).fontSize(12).fontColor('#8A663B').width('100%')
+        },(warning:string,index:number)=>String(index)+'-'+warning)
+      }
       if(this.current) {
         Text('天气来源：'+(this.state.weatherCache.find(x=>x.cityId===this.current!.cityId&&x.sourceMode===this.mode)?.source||'未知'))
           .fontSize(12).fontColor('#657178')
         Text('天气取得于 '+this.current.weatherFetchedAt+' · '+this.current.dataStatus)
           .fontSize(12).fontColor('#657178')
-        if(this.current.status==='unavailable'||this.current.status==='conflict') {
+        if((!this.layered || this.layered.status==='unavailable') && (this.current.status==='unavailable'||this.current.status==='conflict')) {
           Column({space:9}) {
             Text(this.current.status==='conflict'?'当前条件存在冲突':'暂时无法生成新的穿衣建议').fontSize(17).fontWeight(FontWeight.Medium)
             ForEach(this.current.conflicts,(c: Conflict)=>{Text(c.text).fontSize(13)},(c: Conflict)=>c.code)
             ForEach(this.current.warnings,(w: Warning)=>{Text(w.text).fontSize(13)},(w: Warning)=>w.code)
             Button('修改条件').backgroundColor('#28766F').onClick(()=>this.tab=1)
           }.padding(15).borderRadius(12).backgroundColor('#FFF2E7').width('100%')
-        } else if(this.current.outfit) {
+        } else if((!this.layered || this.layered.status==='unavailable') && this.current.outfit) {
           Column({space:12}) {
-            Text(this.current.status==='limited'?'有限参考方案':'今天的穿着').fontSize(19).fontWeight(FontWeight.Bold)
+            Text(this.current.status==='limited'?'V1 类别级有限参考':'V1 类别级参考穿搭').fontSize(19).fontWeight(FontWeight.Bold)
             Text(this.current.outfit.base.concat(this.current.outfit.outer,this.current.outfit.bottoms,this.current.outfit.footwear)
               .map(g=>g.label+(g.requiredAttributes.length?'（'+g.requiredAttributes.join('、')+'）':'')).join(' + '))
               .fontSize(17).fontColor('#1B4845')
@@ -732,7 +1067,7 @@ struct Index {
         ChoiceChip({label:'今天', selected:this.planMode==='today', onChoose:()=>{this.planMode='today';this.editorOpen=false;}})
         ChoiceChip({label:'常用安排', selected:this.planMode==='routine', onChoose:()=>{this.planMode='routine';this.editorOpen=false;}})
       }
-      Text(this.planMode==='today'?'今天的修改不会自动写入常用安排。':'常用安排只在你明确保存后生效。')
+      Text(this.planMode==='today'?'保存今天的精细安排后，将优先使用精细安排计算穿搭；常用安排保持不变。':'常用安排只在你明确保存后生效。')
         .fontSize(12).fontColor('#6B7379').width('100%')
       if(!this.currentPlanList().length) { Text('这些时段未设置，推荐会使用一般日间参考。').fontSize(14) }
       ForEach(this.currentPlanList(),(s:RoutineSegment,i:number)=>{
@@ -917,6 +1252,31 @@ struct Index {
         ChoiceChip({label:'适中', selected:this.state.profile!.thermalPreference==='neutral', onChoose:()=>this.updateProfile(this.state.profile!.cityId,'neutral',this.state.profile!.carryPreference,this.state.profile!.excludedCategories)})
         ChoiceChip({label:'怕热', selected:this.state.profile!.thermalPreference==='heatSensitive', onChoose:()=>this.updateProfile(this.state.profile!.cityId,'heatSensitive',this.state.profile!.carryPreference,this.state.profile!.excludedCategories)})
       }
+      Text('分层穿搭：可随身携带的衣物体积').fontWeight(FontWeight.Bold).width('100%')
+      Flex({wrap:FlexWrap.Wrap}) {
+        ChoiceChip({label:'少量 2.2',selected:(this.state.plannerCarryUnits??5)===2.2,
+          onChoose:()=>this.savePlannerOption('carry',2.2)})
+        ChoiceChip({label:'普通 5',selected:(this.state.plannerCarryUnits??5)===5,
+          onChoose:()=>this.savePlannerOption('carry',5)})
+        ChoiceChip({label:'背包较大 9',selected:(this.state.plannerCarryUnits??5)===9,
+          onChoose:()=>this.savePlannerOption('carry',9)})
+      }.width('100%')
+      Text('已应用分层体感反馈：'+(this.state.layeredCalibration?.samples??0)+' 次')
+        .fontSize(12).fontColor('#637871').width('100%')
+      if(this.state.layeredCalibration) {
+        Button('清除分层体感校准').fontColor('#864F3A').backgroundColor('#F6EBE5')
+          .onClick(()=>this.clearLayeredCalibration())
+      }
+      Text('穿脱频率偏好').fontWeight(FontWeight.Bold).width('100%')
+      Flex({wrap:FlexWrap.Wrap}) {
+        ChoiceChip({label:'勤调整，优先舒适',selected:(this.state.plannerActionCost??0.3)===0.1,
+          onChoose:()=>this.savePlannerOption('action',0.1)})
+        ChoiceChip({label:'平衡',selected:(this.state.plannerActionCost??0.3)===0.3,
+          onChoose:()=>this.savePlannerOption('action',0.3)})
+        ChoiceChip({label:'尽量少穿脱',selected:(this.state.plannerActionCost??0.3)===0.8,
+          onChoose:()=>this.savePlannerOption('action',0.8)})
+      }.width('100%')
+      Text('体积为算法相对单位，可结合衣物卡片中的携带容量修正。').fontSize(12).fontColor('#6B7977').width('100%')
       Text('携带偏好').fontWeight(FontWeight.Bold).width('100%')
       Row() {
         ChoiceChip({label:'普通', selected:this.state.profile!.carryPreference==='normal', onChoose:()=>this.updateProfile(this.state.profile!.cityId,this.state.profile!.thermalPreference,'normal',this.state.profile!.excludedCategories)})
@@ -950,6 +1310,17 @@ struct Index {
     }.width('100%')
   }
   build() {
+    Stack() {
+      if(this.initializing) {
+        Column({space:15}) {
+          Text('Wearcast').fontSize(30).fontWeight(FontWeight.Bold).fontColor('#1D554E')
+          Text('准备今天的天气与穿搭…').fontSize(14).fontColor('#66827B')
+          LoadingProgress().width(36).height(36).color('#28766F')
+        }.justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+          .width('100%').height('100%').backgroundColor('#F4F7F6')
+      } else if(this.quickPromptOpen && this.state.profile) {
+        this.quickPrompt()
+      } else {
     Column() {
       Row() {
         Text('Wearcast').fontSize(21).fontWeight(FontWeight.Bold).fontColor('#1D554E')
@@ -982,5 +1353,7 @@ struct Index {
         }.padding(10).width('100%').backgroundColor('#FFFFFF')
       }
     }.width('100%').height('100%').backgroundColor('#F4F7F6')
+      }
+    }.width('100%').height('100%')
   }
 }

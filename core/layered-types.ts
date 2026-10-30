@@ -35,6 +35,8 @@ export interface LegacyWardrobeItem {
   name: string;
   category: string;
   warmth: string;
+  subtypeId?: string;
+  liningId?: string;
   windproof?: boolean;
   rainproof?: boolean;
   rainReady?: boolean;

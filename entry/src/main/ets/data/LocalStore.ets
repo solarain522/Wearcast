@@ -3,7 +3,8 @@ import { common } from '@kit.AbilityKit';
 import { LocalState } from '../domain/models';
 export function blankState():LocalState {
   return {schemaVersion:1,inputRevision:1,profile:null,routine:[],dailyDate:'',dailySegments:null,
-    snapshots:[],feedback:[],adjustments:[],weatherCache:[]};
+    snapshots:[],feedback:[],adjustments:[],weatherCache:[],
+    promptSeenDate:'',quickDate:'',quickBlocks:[],todayInputDate:'',todayInput:'schedule',plannerCarryUnits:5,plannerActionCost:0.3};
 }
 export class LocalStore {
   private context:common.UIAbilityContext;
@@ -26,7 +27,11 @@ export class LocalStore {
     const bounded:LocalState={schemaVersion:1,inputRevision:s.inputRevision,profile:s.profile,
       routine:s.routine,dailyDate:s.dailyDate,dailySegments:s.dailySegments,
       snapshots:newest,feedback:s.feedback.filter(f=>ids.includes(f.recommendationId)),
-      adjustments:s.adjustments,weatherCache:s.weatherCache.slice(-12)};
+      adjustments:s.adjustments,weatherCache:s.weatherCache.slice(-12),
+      promptSeenDate:s.promptSeenDate||'',quickDate:s.quickDate||'',quickBlocks:s.quickBlocks||[],
+      todayInputDate:s.todayInputDate||'',todayInput:s.todayInput||'schedule',
+      plannerCarryUnits:s.plannerCarryUnits,plannerActionCost:s.plannerActionCost,
+      layeredCalibration:s.layeredCalibration};
     await prefs.put('state',JSON.stringify(bounded));
     await prefs.flush();
   }
