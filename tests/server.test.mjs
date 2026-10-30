@@ -49,3 +49,26 @@ test('S22 repeated weather requests share cache without resetting fetchedAt',asy
     assert.equal(a.weather.fetchedAt,c.weather.fetchedAt);
   } finally {globalThis.fetch=originalFetch;await new Promise(r=>server.close(r));}
 });
+
+test('Region endpoints: fallback labels and invalid arguments are explicit',async()=>{
+  const {catalogMode,searchRegions,listRegions}=await import('../server/catalog.mjs');
+  if(catalogMode==='six-city-fallback') {
+    assert.equal(listRegions('').length,6);
+    assert.equal(searchRegions('西安')[0].id,'cn-xian');
+  }
+  const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));
+  try {
+    const base='http://127.0.0.1:'+s.address().port;
+    let r=await fetch(base+'/v1/regions');
+    assert.equal(r.status,200);
+    const body=await r.json();assert.equal(body.schemaVersion,1);
+    assert.equal(body.catalogMode,catalogMode);
+    r=await fetch(base+'/v1/regions/search?q=%E8%A5%BF%E5%AE%89');
+    assert.equal(r.status,200);
+    assert.ok((await r.json()).items.length>0);
+    r=await fetch(base+'/v1/regions?parentId=../foo');
+    assert.equal(r.status,400);
+    r=await fetch(base+'/v1/regions/search?q=');
+    assert.equal(r.status,400);
+  }finally {await new Promise(r=>s.close(r));}
+});

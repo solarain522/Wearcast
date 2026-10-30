@@ -11,6 +11,7 @@ export interface Profile {
   schemaVersion: number;
   revision: number;
   cityId: string;
+  cityLabel?: string; // full region breadcrumb, retained across restarts
   thermalPreference: Thermal;
   excludedCategories: string[];
   carryPreference: 'minimal' | 'normal';

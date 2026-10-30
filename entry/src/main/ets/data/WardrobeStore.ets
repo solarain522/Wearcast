@@ -13,6 +13,11 @@ export interface WardrobeItem {
   color: string;
   note: string;
   photoPath: string;
+  // Optional: old records without these fields remain valid (not verified).
+  windproof?: boolean;
+  rainproof?: boolean;
+  rainReady?: boolean;
+  smartCasual?: boolean;
   createdAt: string;
 }
 

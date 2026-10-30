@@ -1,7 +1,8 @@
 import { common } from '@kit.AbilityKit';
 import { LocalStore, blankState } from '../data/LocalStore';
 import { WardrobePage } from '../components/WardrobePage';
-import { WardrobeStore } from '../data/WardrobeStore';
+import { WardrobeStore, WardrobeItem, wardrobePhotoUri } from '../data/WardrobeStore';
+import { matchWardrobe, WardrobeMatchSlot } from '../domain/wardrobe-match';
 import { WeatherClient, API_BASE_URL } from '../data/WeatherClient';
 import { RegionClient, RegionOption } from '../data/RegionClient';
 import { detectAdministrativeArea, LocationCandidate } from '../data/LocationService';
@@ -14,6 +15,7 @@ import { proposeCalibration, upsertFeedback, acceptCalibration, CalibrationCandi
 
 interface CityOption { id:string;name:string;region:string }
 interface FeedbackChoice { recommendationId:string; segmentId:string; label:string }
+interface WardrobeSelection { slotKey:string; itemId:string }
 const CITY_LIST:CityOption[]=[
   {id:'cn-beijing',name:'北京',region:'北京'},{id:'cn-shanghai',name:'上海',region:'上海'},
   {id:'cn-hangzhou',name:'杭州',region:'浙江'},{id:'cn-xian',name:'西安',region:'陕西'},
@@ -52,6 +54,8 @@ struct Index {
   private regionClient:RegionClient=new RegionClient();
   private sequence:number=0;
   private regionSequence:number=0;
+  private wardrobeStore:WardrobeStore|null=null;
+  private wardrobeLoadSequence:number=0;
   @State private state:LocalState=blankState();
   @State private current:Recommendation|null=null;
   @State private loading:boolean=true;
@@ -88,12 +92,18 @@ struct Index {
   @State private editorOpen:boolean=false;
   @State private editorIndex:number=-1;
   @State private editing:RoutineSegment=emptyRoutine();
+  @State private wardrobeItems:WardrobeItem[]=[];
+  @State private wardrobeSelections:WardrobeSelection[]=[];
+  @State private wardrobeMessage:string='';
   @State private clearConfirm:boolean=false;
   @State private candidates:CalibrationCandidate[]=[];
 
   aboutToAppear():void {this.initialize();}
   private async initialize():Promise<void> {
-    this.store=new LocalStore(this.getUIContext().getHostContext() as common.UIAbilityContext);
+    const context=this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.store=new LocalStore(context);
+    this.wardrobeStore=new WardrobeStore(context);
+    await this.loadWardrobeForToday();
     try {
       this.state=await this.store.load('live');
       if(this.state.profile) {
@@ -104,6 +114,44 @@ struct Index {
       }
     } catch(_e) {this.notice='本地记录读取失败，可重新设置资料';}
     this.loading=false;
+  }
+  // Loading on return from the wardrobe tab keeps edits in sync without
+  // requiring the wardrobe editor to share mutable state with the today page.
+  private async loadWardrobeForToday():Promise<void> {
+    const ticket=++this.wardrobeLoadSequence;
+    const mode=this.mode;
+    if(!this.wardrobeStore)return;
+    try {
+      const result=await this.wardrobeStore.load(mode);
+      if(ticket!==this.wardrobeLoadSequence || mode!==this.mode)return;
+      this.wardrobeItems=result;
+      this.wardrobeSelections=this.wardrobeSelections.filter((choice:WardrobeSelection)=>
+        result.some((item:WardrobeItem)=>item.id===choice.itemId));
+      this.wardrobeMessage='';
+    } catch(_e) {
+      if(ticket===this.wardrobeLoadSequence)this.wardrobeMessage='读取衣柜失败，返回衣柜页重试';
+    }
+  }
+  private async openTab(next:number):Promise<void> {
+    this.tab=next;
+    if(next===0)await this.loadWardrobeForToday();
+  }
+  private wardrobeSlots():WardrobeMatchSlot[] {
+    return matchWardrobe(this.current?this.current.outfit:null,this.wardrobeItems);
+  }
+  private selectedWardrobeItem(slot:WardrobeMatchSlot):WardrobeItem|null {
+    if(slot.candidateIds.length===0)return null;
+    const saved=this.wardrobeSelections.find((choice:WardrobeSelection)=>choice.slotKey===slot.key);
+    const id=saved && slot.candidateIds.includes(saved.itemId)?saved.itemId:slot.candidateIds[0];
+    return this.wardrobeItems.find((item:WardrobeItem)=>item.id===id)||null;
+  }
+  private nextWardrobeItem(slot:WardrobeMatchSlot):void {
+    if(slot.candidateIds.length<2)return;
+    const current=this.selectedWardrobeItem(slot);
+    const index=current?slot.candidateIds.indexOf(current.id):-1;
+    const nextId=slot.candidateIds[(index+1)%slot.candidateIds.length];
+    this.wardrobeSelections=this.wardrobeSelections.filter((choice:WardrobeSelection)=>choice.slotKey!==slot.key)
+      .concat([{slotKey:slot.key,itemId:nextId}]);
   }
   private copyState():LocalState {
     return JSON.parse(JSON.stringify(this.state)) as LocalState;
@@ -337,6 +385,8 @@ struct Index {
       copied.revision=1;loaded.profile=copied;loaded.inputRevision=1;
     }
     this.state=loaded;
+    this.wardrobeSelections=[];
+    await this.loadWardrobeForToday();
     if(loaded.profile)await this.refresh();
   }
   private async savePlan():Promise<void> {
@@ -463,6 +513,7 @@ struct Index {
     await new WardrobeStore(this.getUIContext().getHostContext() as common.UIAbilityContext).clearAll();
     this.sequence++;
     this.state=blankState();this.current=null;this.mode='live';this.tab=0;this.clearConfirm=false;
+    this.wardrobeLoadSequence++;this.wardrobeItems=[];this.wardrobeSelections=[];this.wardrobeMessage='';
     this.candidates=[];this.temporaryExcludes=[];this.notice='本机数据已清除';
   }
   @Builder
@@ -497,6 +548,73 @@ struct Index {
         Button('完成设置并查看今天').backgroundColor('#28766F').width('100%').onClick(()=>this.finishOnboard())
       }.padding(22).width('100%')
     }
+  }
+  @Builder
+  private wardrobeOutfitCard(slot:WardrobeMatchSlot) {
+    Column({space:8}) {
+      Row() {
+        Text(slot.role+' · '+slot.targetLabel).fontSize(14).fontWeight(FontWeight.Medium)
+        Blank()
+        if(slot.candidateIds.length>1) {
+          Button('换一件 ('+slot.candidateIds.length+')').fontSize(12)
+            .backgroundColor('#E2EFEB').fontColor('#275C56')
+            .onClick(()=>this.nextWardrobeItem(slot))
+        }
+      }.width('100%')
+      if(this.selectedWardrobeItem(slot)!==null) {
+        Row({space:12}) {
+          if(this.selectedWardrobeItem(slot)!.photoPath) {
+            Image(wardrobePhotoUri(this.selectedWardrobeItem(slot)!.photoPath))
+              .objectFit(ImageFit.Cover).width(84).height(88).borderRadius(10)
+          } else {
+            Column() { Text('无照片').fontSize(12).fontColor('#78928E') }
+              .justifyContent(FlexAlign.Center).width(84).height(88)
+              .backgroundColor('#EAF1F0').borderRadius(10)
+          }
+          Column({space:5}) {
+            Text(this.selectedWardrobeItem(slot)!.name).fontSize(16).fontWeight(FontWeight.Medium)
+            Text('厚度：'+this.selectedWardrobeItem(slot)!.warmth+
+              (this.selectedWardrobeItem(slot)!.color?' · '+this.selectedWardrobeItem(slot)!.color:''))
+              .fontSize(12).fontColor('#65767A')
+            if(slot.requiredAttributes.length>0) {
+              Text('已核对标签：'+slot.requiredAttributes.join('、')).fontSize(12).fontColor('#28766F')
+            }
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        }.width('100%')
+      } else {
+        Text('衣柜里尚无符合此项要求的衣物，可参考上方的通用方案。')
+          .fontColor('#946A3A').fontSize(13)
+        if(slot.requiredAttributes.length>0) {
+          Text('此项需明确标注：'+slot.requiredAttributes.join('、')).fontColor('#946A3A').fontSize(12)
+        }
+      }
+    }.padding(12).borderRadius(12).backgroundColor('#F3F8F6').width('100%')
+  }
+  @Builder
+  private wardrobeOutfit() {
+    Column({space:12}) {
+      Row() {
+        Text('我的衣柜搭配').fontSize(19).fontWeight(FontWeight.Bold)
+        Blank()
+        Button('管理衣柜').fontSize(12).backgroundColor('#E5EEED')
+          .fontColor('#23554E').onClick(()=>this.tab=2)
+      }.width('100%')
+      if(this.wardrobeMessage!=='') {
+        Text(this.wardrobeMessage).fontSize(13).fontColor('#9B4637')
+      }
+      if(this.wardrobeItems.length===0) {
+        Text('衣柜尚未录入衣物。上方通用建议仍然可用；添加衣物后，这里会展示你的真实单品。')
+          .fontSize(13).fontColor('#667479')
+      } else {
+        Text('先按天气与行程生成通用方案，再按衣物分类和厚度匹配；衣型、实际保暖效果请自行核对。')
+          .fontSize(12).fontColor('#667479')
+        ForEach(this.wardrobeSlots(),(slot:WardrobeMatchSlot)=>{
+          this.wardrobeOutfitCard(slot)
+        },(slot:WardrobeMatchSlot)=>slot.key)
+        Text('“换一件”只更换同一推荐类别下已匹配的单品，不改变原天气建议。')
+          .fontSize(12).fontColor('#667479')
+      }
+    }.padding(16).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
   }
   @Builder
   private today() {
@@ -541,6 +659,7 @@ struct Index {
               },(id:string)=>id)
             }
           }.padding(18).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
+          this.wardrobeOutfit()
           if(this.current.timeline.length) {
             Text('按时段增减衣物').fontSize(17).fontWeight(FontWeight.Bold).width('100%')
             ForEach(this.current.timeline,(t: TimelineItem)=>{
@@ -853,7 +972,7 @@ struct Index {
         }.layoutWeight(1).backgroundColor('#F4F7F6')
         Row() {
           Button('今天').layoutWeight(1).backgroundColor(this.tab===0?'#28766F':'#EDF2F1')
-            .fontColor(this.tab===0?'#FFFFFF':'#39655F').onClick(()=>this.tab=0)
+            .fontColor(this.tab===0?'#FFFFFF':'#39655F').onClick(()=>this.openTab(0))
           Button('安排').layoutWeight(1).backgroundColor(this.tab===1?'#28766F':'#EDF2F1')
             .fontColor(this.tab===1?'#FFFFFF':'#39655F').onClick(()=>this.tab=1)
           Button('衣柜').layoutWeight(1).backgroundColor(this.tab===2?'#28766F':'#EDF2F1')

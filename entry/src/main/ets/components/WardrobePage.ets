@@ -19,6 +19,10 @@ export struct WardrobePage {
   @State private draftWarmth: string = '适中';
   @State private draftColor: string = '';
   @State private draftNote: string = '';
+  @State private draftWindproof: boolean = false;
+  @State private draftRainproof: boolean = false;
+  @State private draftRainReady: boolean = false;
+  @State private draftSmartCasual: boolean = false;
   @State private draftPhotoPath: string = '';
   @State private pickedPhotoUri: string = '';
   @State private busy: boolean = false;
@@ -48,6 +52,10 @@ export struct WardrobePage {
     this.draftWarmth = '适中';
     this.draftColor = '';
     this.draftNote = '';
+    this.draftWindproof = false;
+    this.draftRainproof = false;
+    this.draftRainReady = false;
+    this.draftSmartCasual = false;
     this.draftPhotoPath = '';
     this.pickedPhotoUri = '';
     this.deleteConfirm = false;
@@ -65,6 +73,10 @@ export struct WardrobePage {
     this.draftWarmth = item.warmth;
     this.draftColor = item.color;
     this.draftNote = item.note;
+    this.draftWindproof = item.windproof === true;
+    this.draftRainproof = item.rainproof === true;
+    this.draftRainReady = item.rainReady === true;
+    this.draftSmartCasual = item.smartCasual === true;
     this.draftPhotoPath = item.photoPath;
     this.editorOpen = true;
   }
@@ -103,6 +115,8 @@ export struct WardrobePage {
       const item: WardrobeItem = {
         id: id, name: name, category: this.draftCategory, warmth: this.draftWarmth,
         color: this.draftColor.trim(), note: this.draftNote.trim(), photoPath: photoPath,
+        windproof: this.draftWindproof, rainproof: this.draftRainproof, rainReady: this.draftRainReady,
+        smartCasual: this.draftSmartCasual,
         createdAt: original ? original.createdAt : now
       };
       const next = this.editingId ?
@@ -197,6 +211,33 @@ export struct WardrobePage {
             .margin({ right: 8 })
             .onClick(() => this.draftWarmth = warmth)
         }, (warmth: string) => warmth)
+      }
+      if (this.draftCategory === 'top') {
+        Text('着装要求（自行确认）').fontWeight(FontWeight.Medium).width('100%')
+        Button(this.draftSmartCasual ? '✓ 适合稍正式场合' : '适合稍正式场合')
+          .backgroundColor(this.draftSmartCasual ? '#28766F' : '#E8F1EF')
+          .fontColor(this.draftSmartCasual ? '#FFFFFF' : '#255D59')
+          .onClick(() => this.draftSmartCasual = !this.draftSmartCasual)
+      }
+      if (this.draftCategory === 'outer') {
+        Text('功能标签（仅在确认衣物具有该功能时开启）').fontWeight(FontWeight.Medium).width('100%')
+        Row({ space: 8 }) {
+          Button(this.draftWindproof ? '✓ 挡风' : '挡风')
+            .backgroundColor(this.draftWindproof ? '#28766F' : '#E8F1EF')
+            .fontColor(this.draftWindproof ? '#FFFFFF' : '#255D59')
+            .onClick(() => this.draftWindproof = !this.draftWindproof)
+          Button(this.draftRainproof ? '✓ 防雨' : '防雨')
+            .backgroundColor(this.draftRainproof ? '#28766F' : '#E8F1EF')
+            .fontColor(this.draftRainproof ? '#FFFFFF' : '#255D59')
+            .onClick(() => this.draftRainproof = !this.draftRainproof)
+        }.width('100%')
+      }
+      if (this.draftCategory === 'shoes') {
+        Text('雨天适用性（请根据防滑、防水等实际情况判断）').fontWeight(FontWeight.Medium).width('100%')
+        Button(this.draftRainReady ? '✓ 适合雨天' : '适合雨天')
+          .backgroundColor(this.draftRainReady ? '#28766F' : '#E8F1EF')
+          .fontColor(this.draftRainReady ? '#FFFFFF' : '#255D59')
+          .onClick(() => this.draftRainReady = !this.draftRainReady)
       }
       Text('颜色（选填）').fontWeight(FontWeight.Medium).width('100%')
       TextInput({ placeholder: '例如：米白色', text: this.draftColor })
