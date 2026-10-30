@@ -103,7 +103,7 @@ test('V2.2 planner returns regional values for actual worn garments',()=>{
   const r={schemaVersion:2,garments:clothes(),scenes:[scene,{...scene,id:'room',start:'2026-12-01T08:00:00+08:00',end:'2026-12-01T12:00:00+08:00',temperatureC:23,windSpeedMs:0,environment:'indoor'}],preference:pref};
   const out=planLayeredOutfit(r);
   assert.notEqual(out.status,'unavailable');
-  assert.equal(out.engineVersion,'layered-v2.2-prototype');
+  assert.equal(out.engineVersion,'layered-v2.3-prototype');
   assert.equal(out.timeline.length,2);
   assert.ok(out.timeline.every(t=>t.comfort.regionalDiscomfort.feet>=0));
   assert.deepEqual(planLayeredOutfit(r),out);

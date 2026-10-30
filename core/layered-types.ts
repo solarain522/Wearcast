@@ -84,6 +84,24 @@ export interface ThermalFeedback {
   sensation: 'tooCold' | 'slightlyCold' | 'comfortable' | 'slightlyHot' | 'tooHot';
   region: BodyRegion | 'overall';
 }
+/** Relative-unit, bounded personalization of *individual garments* from paired trials.
+ * No value here is clo, measured thermal resistance, or a confidence interval.
+ */
+export interface GarmentCalibrationEntry {
+  garmentId: string;
+  offset: number;
+  comparisons: number;
+}
+export interface GarmentCalibrationProfile {
+  entries: GarmentCalibrationEntry[];
+}
+export interface GarmentComparison {
+  firstId: string;
+  secondId: string;
+  warmer: 'first' | 'second' | 'similar';
+  strength: 'slight' | 'clear';
+  comparableConditions: boolean;
+}
 export interface PlanRequest {
   schemaVersion: 2;
   garments: LayerGarment[];
@@ -91,6 +109,7 @@ export interface PlanRequest {
   preference: PlannerPreference;
   excludedIds?: string[];
   requiredIds?: string[];
+  garmentCalibration?: GarmentCalibrationProfile;
 }
 export interface RegionalDiscomfort {
   torso: number;
@@ -124,9 +143,39 @@ export interface PlannedScene {
   reason: string;
   comfort: ComfortBreakdown;
 }
+/** Stress tests re-evaluate the chosen plan; they DO NOT re-optimize clothing.
+ * Deltas are sensitivity scenarios, not forecast bounds or probabilities.
+ */
+export interface StressScenarioResult {
+  id: 'baseline' | 'cooler' | 'warmer' | 'windier';
+  peakDiscomfort: number;
+  discomfortHours: number;
+  worstSceneId: string;
+}
+export interface PlanValidationReport {
+  scenarios: StressScenarioResult[];
+  sensitiveSceneIds: string[];
+  missingSceneData: {sceneId:string; fields:string[]}[];
+  garmentEvidence: {comparedItemCount:number; totalComparedItems:number};
+  limitations: string[];
+}
+export interface ThermalDiaryEntry {
+  sceneId:string;
+  wornIds:string[];
+  sensation:'tooCold'|'slightlyCold'|'comfortable'|'slightlyHot'|'tooHot';
+  region:BodyRegion|'overall';
+}
+export interface DiaryEvaluation {
+  entries:number;
+  comparable:number;
+  skipped:number;
+  mismatches:number;
+  observations:{sceneId:string; predictedDiscomfort:number; sensation:ThermalDiaryEntry['sensation'];
+    discrepancy:boolean}[];
+}
 export interface LayeredOutfitPlan {
   schemaVersion: 2;
-  engineVersion: 'layered-v2.2-prototype';
+  engineVersion: 'layered-v2.3-prototype';
   status: 'ok' | 'limited' | 'unavailable';
   wardrobeItemIds: string[];
   initialWornIds: string[];
@@ -134,5 +183,6 @@ export interface LayeredOutfitPlan {
   timeline: PlannedScene[];
   peakDiscomfort: number;
   totalActions: number;
+  validation?: PlanValidationReport;
   warnings: string[];
 }

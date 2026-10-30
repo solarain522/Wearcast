@@ -1,4 +1,6 @@
 import {assessComfort} from './comfort';
+import {applyGarmentCalibration,validateGarmentCalibration} from './garment-calibration';
+import {validatePlannedOutfit} from './plan-validation';
 import {compatibleZone,layerCompare,layerOrder} from './layering';
 import {ComfortBreakdown, LayerGarment, LayeredOutfitPlan, PlanRequest,
   PlannedScene, PlanScene, Zone} from './layered-types';
@@ -119,7 +121,7 @@ function sceneReason(s:PlanScene,c:ComfortBreakdown):string {
     '，按活动量与分层保暖需求调整衣物'+extra;
 }
 function noPlan(warnings:string[]):LayeredOutfitPlan {
-  return {schemaVersion:2,engineVersion:'layered-v2.2-prototype',status:'unavailable',
+  return {schemaVersion:2,engineVersion:'layered-v2.3-prototype',status:'unavailable',
     wardrobeItemIds:[],initialWornIds:[],initialCarriedIds:[],timeline:[],
     peakDiscomfort:0,totalActions:0,warnings};
 }
@@ -164,7 +166,12 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
       return noPlan(['衣物属性无效或存在重复 ID']);
     knownIds.add(g.id);
   }
-  const {catalog,truncated}=chooseCatalog(request.garments.filter(g=>!excluded.has(g.id)));
+  if(request.garmentCalibration!==undefined&&
+    !validateGarmentCalibration(request.garmentCalibration,request.garments))
+    return noPlan(['衣物相对保暖校准资料无效或与当前衣柜不匹配']);
+  const calibrated=request.garmentCalibration===undefined?request.garments:
+    applyGarmentCalibration(request.garments,request.garmentCalibration);
+  const {catalog,truncated}=chooseCatalog(calibrated.filter(g=>!excluded.has(g.id)));
   if(truncated) warnings.push('衣柜单品过多，本次仅搜索有限数量的候选衣物；结果可能不是全局最优');
   for(const zone of ['upper','lower','feet']) if(!catalog.some(g=>g.zone===zone)) {
     return noPlan(['衣柜缺少可用的上装、下装或鞋履，无法生成完整真实衣物穿搭']);
@@ -239,9 +246,14 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
     warnings.push('部分身体部位的局部不适较高，请核实衣物覆盖情况并考虑替换单品');
   if(timeline.some(x=>x.comfort.protectionPenalty>0)) warnings.push('部分场景的防风、防雨或着装要求不能由已确认属性的衣物完全满足');
   if(timeline.some(x=>x.comfort.confidence==='low')) warnings.push('部分天气或衣物覆盖信息未录入，局部舒适度估计可信度较低');
-  warnings.push('V2.2 使用经验相对保暖模型；当前结果并非 clo、PMV、PPD 或全天舒适保证');
-  return {schemaVersion:2,engineVersion:'layered-v2.2-prototype',
+  const validation=validatePlannedOutfit(scenes,request.preference,catalog,timeline,request.garmentCalibration);
+  if(validation.sensitiveSceneIds.length>0)
+    warnings.push('部分场景对气温或风速变化敏感，需关注天气变化并准备穿脱备选方案');
+  if(validation.garmentEvidence.comparedItemCount===0)
+    warnings.push('本次衣物尚无同类对照穿着反馈，保暖值仍主要来自默认分类估计');
+  warnings.push('V2.3 使用经验相对保暖模型；压力测试并非气象预报置信区间、clo或全天舒适保证');
+  return {schemaVersion:2,engineVersion:'layered-v2.3-prototype',
     status:warnings.length>1?'limited':'ok',wardrobeItemIds:ids(winner.kit,catalog),
     initialWornIds:timeline[0].wornIds.slice(),initialCarriedIds:timeline[0].carriedIds.slice(),
-    timeline,peakDiscomfort:winner.peak,totalActions:winner.actions,warnings};
+    timeline,peakDiscomfort:winner.peak,totalActions:winner.actions,validation,warnings};
 }

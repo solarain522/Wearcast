@@ -1,6 +1,6 @@
 import {RecommendRequest, HourlyWeather} from './models';
 import {upgradeWardrobe} from './layering';
-import {LegacyWardrobeItem, PlanRequest, PlanScene, PlannerPreference} from './layered-types';
+import {GarmentCalibrationProfile, LegacyWardrobeItem, PlanRequest, PlanScene, PlannerPreference} from './layered-types';
 
 export interface LayeredAdapterResult {
   request: PlanRequest | null;
@@ -10,6 +10,7 @@ export interface LayeredAdapterOptions {
   indoorTemperatureC?: {[segmentId:string]:number};
   carryCapacityUnits?: number;
   actionCost?: number;
+  garmentCalibration?: GarmentCalibrationProfile;
 }
 function hourAt(instant:number,weather:HourlyWeather[]):HourlyWeather | null {
   for(const h of weather) {
@@ -76,5 +77,5 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
   };
   warnings.push('背包容量及室内温度可能基于默认估计，建议用户确认');
   return {request:{schemaVersion:2,garments:upgradeWardrobe(wardrobe),scenes,preference,
-    excludedIds:[]},warnings};
+    excludedIds:[],garmentCalibration:options.garmentCalibration},warnings};
 }
