@@ -54,7 +54,10 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
       bulk: Math.max(0,finiteOr(item.bulk, bulk)),
       maxInnerBulk: Math.max(0,finiteOr(item.maxInnerBulk,cap)),
       carryUnits: Math.max(0,finiteOr(item.carryUnits,bulk)),
-      breathability: 0.5, // unknown: neutral heuristic, never claimed measured
+      breathability: item.breathability !== undefined ? item.breathability : 0.5, // unknown: neutral heuristic
+      armCoverage: item.armCoverage,
+      legCoverage: item.legCoverage,
+      footCoverage: item.footCoverage,
       changePrivacy: role === 'skin' || role === 'base' || role === 'lowerBase' ||
         role === 'lowerOuter' || role === 'shoes' ? 'private' : 'easy',
       windproof: item.windproof === true, rainproof: item.rainproof === true,

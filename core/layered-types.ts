@@ -1,5 +1,5 @@
 // Wearcast V2 standalone contract (schemaVersion 2). No ArkUI dependencies.
-// A plan is a proposed schedule, never a clinical or safety guarantee.
+// All reported comfort metrics are unvalidated relative estimates, NOT PMV/PPD/clo.
 export type Zone = 'upper' | 'lower' | 'feet';
 export type LayerRole = 'skin' | 'base' | 'mid' | 'insulation' | 'shell' |
   'lowerBase' | 'lowerOuter' | 'lowerShell' | 'shoes';
@@ -7,28 +7,29 @@ export type ChangePrivacy = 'easy' | 'private' | 'fixed';
 export type ChangeOpportunity = 'none' | 'public' | 'private';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate';
 export type ClothingStatus = 'ready' | 'unavailable';
+export type BodyRegion = 'torso' | 'arms' | 'legs' | 'feet';
 
 export interface LayerGarment {
   id: string;
   name: string;
   zone: Zone;
   role: LayerRole;
-  // Heuristic units, NOT measured clo. Refine using actual garment data/feedback.
-  warmth: number;
+  warmth: number; // calibrated RELATIVE warmth units, not clo
   bulk: number;
   maxInnerBulk: number;
   carryUnits: number;
-  breathability: number; // 0..1 approximate; reserved for model refinement
+  breathability: number; // 0..1 qualitative estimate, not vapour resistance
+  // Coverage fractions, optional. Missing coverage uses conservative model defaults.
+  armCoverage?: number; // 0 sleeveless, 0.4 short sleeve, 1 long sleeve
+  legCoverage?: number; // 0 shorts, 1 full leg
+  footCoverage?: number; // 0 open footwear, 1 enclosed footwear
   changePrivacy: ChangePrivacy;
-  windproof: boolean; // verified by user
-  rainproof: boolean; // verified by user
-  rainReady: boolean; // verified by user for shoes
+  windproof: boolean; // user verified
+  rainproof: boolean; // user verified
+  rainReady: boolean; // user verified for shoes
   smartCasual: boolean;
   status: ClothingStatus;
 }
-
-// Structural compatibility with the current WardrobeStore. New optional
-// fields can be added to its UI later without breaking previously saved items.
 export interface LegacyWardrobeItem {
   id: string;
   name: string;
@@ -44,25 +45,44 @@ export interface LegacyWardrobeItem {
   carryUnits?: number;
   maxInnerBulk?: number;
   warmthUnits?: number;
+  breathability?: number;
+  armCoverage?: number;
+  legCoverage?: number;
+  footCoverage?: number;
 }
-
 export interface PlanScene {
   id: string;
   label: string;
-  start: string; // ISO-8601 instant, e.g. 2026-12-01T08:00:00+08:00
+  start: string; // ISO 8601 instant
   end: string;
   environment: 'indoor' | 'outdoor';
-  temperatureC: number | null; // indoor: measured/estimated room temperature
+  temperatureC: number | null;
   windSpeedMs: number | null;
-  precipitationProbability: number | null; // 0..1
+  precipitationProbability: number | null; // 0..1, never treated as certainty
   activity: ActivityLevel;
-  changeOpportunity: ChangeOpportunity; // upon entering this scene
+  changeOpportunity: ChangeOpportunity;
   dressCode: 'casual' | 'smartCasual';
+  // Optional scene observations. Absent fields remain unknown in the report.
+  relativeHumidityPct?: number; // 0..100
+  solarExposure?: 'shade' | 'partial' | 'direct';
+  metabolicRateMet?: number; // activity estimate; not a PMV input model
+}
+export interface ThermalCalibration {
+  // Relative warmth-target offsets learned from explicit user thermal feedback.
+  // Positive = user needs more insulation; limits are enforced by updater.
+  overallOffset: number;
+  regionalOffset: {torso:number;arms:number;legs:number;feet:number};
+  samples: number;
 }
 export interface PlannerPreference {
   thermalBias: 'coldSensitive' | 'neutral' | 'heatSensitive';
-  carryCapacityUnits: number; // maximum bag volume of clothes not currently worn
-  actionCost: number; // preference: avoid too many put-on/take-off operations
+  carryCapacityUnits: number;
+  actionCost: number;
+  calibration?: ThermalCalibration;
+}
+export interface ThermalFeedback {
+  sensation: 'tooCold' | 'slightlyCold' | 'comfortable' | 'slightlyHot' | 'tooHot';
+  region: BodyRegion | 'overall';
 }
 export interface PlanRequest {
   schemaVersion: 2;
@@ -70,15 +90,27 @@ export interface PlanRequest {
   scenes: PlanScene[];
   preference: PlannerPreference;
   excludedIds?: string[];
-  requiredIds?: string[]; // selected items must be in the day's kit (e.g. "keep")
+  requiredIds?: string[];
+}
+export interface RegionalDiscomfort {
+  torso: number;
+  arms: number;
+  legs: number;
+  feet: number;
 }
 export interface ComfortBreakdown {
   upperNeed: number;
   upperProvided: number;
   lowerNeed: number;
   lowerProvided: number;
-  discomfort: number; // heuristic distance; not probability or PMV
+  feetNeed: number;
+  feetProvided: number;
+  regionalDiscomfort: RegionalDiscomfort;
+  effectiveTemperatureC: number; // radiative/humidity proxy, not apparent temp/UTCI
+  heatBurdenPenalty: number;
+  discomfort: number; // relative heuristic cost; not probability, PMV, or PPD
   protectionPenalty: number;
+  confidence: 'low' | 'medium'; // completeness indicator, not scientific accuracy
 }
 export interface PlannedScene {
   sceneId: string;
@@ -94,9 +126,9 @@ export interface PlannedScene {
 }
 export interface LayeredOutfitPlan {
   schemaVersion: 2;
-  engineVersion: 'layered-v2.1-prototype';
+  engineVersion: 'layered-v2.2-prototype';
   status: 'ok' | 'limited' | 'unavailable';
-  wardrobeItemIds: string[]; // all garments to bring for entire day, worn + packed
+  wardrobeItemIds: string[];
   initialWornIds: string[];
   initialCarriedIds: string[];
   timeline: PlannedScene[];

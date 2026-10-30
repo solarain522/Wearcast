@@ -10,6 +10,12 @@ interface BeamNode {
 }
 const BEAM_WIDTH=65;
 const CHOICES_PER_SCENE=320;
+// Do not let brief mild discomfort always dominate many hours of worse discomfort.
+// Strong non-linear penalty begins only when estimated peak discomfort is large.
+function peakCost(peak:number):number {
+  const serious=Math.max(0,peak-2.5);
+  return peak*6+serious*serious*25;
+}
 function bits(mask:number, catalog:LayerGarment[]):LayerGarment[] {
   return catalog.filter((_,i)=>(mask&(1<<i))!==0);
 }
@@ -53,8 +59,8 @@ function zoneStates(catalog:LayerGarment[],scene:PlanScene,preference:PlanReques
     const items=bits(mask,catalog);
     if(!compatibleZone(items,zone)) continue;
     const score=assessComfort(scene,preference,items);
-    let value=zone==='upper' ? Math.pow(score.upperNeed-score.upperProvided,2) :
-      zone==='lower' ? Math.pow(score.lowerNeed-score.lowerProvided,2) : 0;
+    let value=zone==='upper' ? score.regionalDiscomfort.torso*0.7 + score.regionalDiscomfort.arms*0.3 + score.heatBurdenPenalty :
+      zone==='lower' ? score.regionalDiscomfort.legs : score.regionalDiscomfort.feet;
     if(zone==='upper' && scene.environment==='outdoor') {
       if((scene.windSpeedMs || 0)>=5 && !items.some(g=>g.windproof)) value+=1.4;
       if((scene.precipitationProbability || 0)>=0.5 && !items.some(g=>g.rainproof)) value+=2.5;
@@ -113,7 +119,7 @@ function sceneReason(s:PlanScene,c:ComfortBreakdown):string {
     '，按活动量与分层保暖需求调整衣物'+extra;
 }
 function noPlan(warnings:string[]):LayeredOutfitPlan {
-  return {schemaVersion:2,engineVersion:'layered-v2.1-prototype',status:'unavailable',
+  return {schemaVersion:2,engineVersion:'layered-v2.2-prototype',status:'unavailable',
     wardrobeItemIds:[],initialWornIds:[],initialCarriedIds:[],timeline:[],
     peakDiscomfort:0,totalActions:0,warnings};
 }
@@ -132,7 +138,10 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
       Date.parse(s.start)>=Date.parse(s.end)||
       (s.temperatureC!==null&&!Number.isFinite(s.temperatureC))||
       (s.precipitationProbability!==null&&(s.precipitationProbability<0||s.precipitationProbability>1))||
-      (s.windSpeedMs!==null&&s.windSpeedMs<0)) return noPlan(['行程时间、天气或时段 ID 无效']);
+      (s.windSpeedMs!==null&&(!Number.isFinite(s.windSpeedMs)||s.windSpeedMs<0))||
+      (s.relativeHumidityPct!==undefined&&(!Number.isFinite(s.relativeHumidityPct)||s.relativeHumidityPct<0||s.relativeHumidityPct>100))||
+      (s.metabolicRateMet!==undefined&&(!Number.isFinite(s.metabolicRateMet)||s.metabolicRateMet<0.8||s.metabolicRateMet>8))||
+      (s.solarExposure!==undefined&&!['shade','partial','direct'].includes(s.solarExposure))) return noPlan(['行程时间、天气或时段 ID 无效']);
     unique.add(s.id);
   }
   for(let i=1;i<scenes.length;i++) if(Date.parse(scenes[i].start)<Date.parse(scenes[i-1].end)) {
@@ -140,11 +149,18 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
   }
   if(!Number.isFinite(request.preference.carryCapacityUnits)||request.preference.carryCapacityUnits<0||
     !Number.isFinite(request.preference.actionCost)||request.preference.actionCost<0) return noPlan(['个人携带容量或动作成本无效']);
+  const cal=request.preference.calibration;
+  if(cal!==undefined && (!Number.isFinite(cal.overallOffset)||Math.abs(cal.overallOffset)>1.5||
+    !Number.isInteger(cal.samples)||cal.samples<0||cal.samples>10000||
+    [cal.regionalOffset.torso,cal.regionalOffset.arms,
+      cal.regionalOffset.legs,cal.regionalOffset.feet].some(x=>!Number.isFinite(x)||Math.abs(x)>1.2))) return noPlan(['个人冷热校准参数无效']);
   const excluded=new Set(request.excludedIds||[]);
   const knownIds=new Set<string>();
   for(const g of request.garments) {
     if(!g.id||knownIds.has(g.id)||!Number.isFinite(g.warmth)||!Number.isFinite(g.bulk)||
-      !Number.isFinite(g.maxInnerBulk)||!Number.isFinite(g.carryUnits)||g.warmth<0||g.bulk<0||g.carryUnits<0)
+      !Number.isFinite(g.maxInnerBulk)||!Number.isFinite(g.carryUnits)||g.warmth<0||g.bulk<0||g.carryUnits<0||
+      !Number.isFinite(g.breathability)||g.breathability<0||g.breathability>1||
+      [g.armCoverage,g.legCoverage,g.footCoverage].some(x=>x!==undefined&&(!Number.isFinite(x)||x<0||x>1)))
       return noPlan(['衣物属性无效或存在重复 ID']);
     knownIds.add(g.id);
   }
@@ -159,13 +175,15 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
   if(scenes.some(s=>s.temperatureC===null)) warnings.push('部分时段温度未知，使用临时估计，需由用户确认');
   if(scenes.some(s=>s.environment==='outdoor' && (s.windSpeedMs===null || s.precipitationProbability===null)))
     warnings.push('部分室外风雨数据缺失，防护判断可能不充分');
+  // Durations weight accumulated discomfort. Peak exposure retains its own priority.
+  const hours=scenes.map(s=>Math.max(0.10,(Date.parse(s.end)-Date.parse(s.start))/3600000));
   const allStates=scenes.map(s=>possibleStates(s,request.preference,catalog));
   if(allStates.some(states=>states.length===0)) return noPlan(['没有可穿的分层组合，检查衣物尺寸、版型或叠穿角色']);
   let beam:BeamNode[]=[];
   for(const state of allStates[0]) {
     const kit=state.mask;
     beam.push({states:[state],kit,peak:state.comfort.discomfort,
-      discomfort:state.comfort.discomfort,actions:0,cost:state.comfort.discomfort*70+state.comfort.discomfort});
+      discomfort:state.comfort.discomfort*hours[0],actions:0,cost:peakCost(state.comfort.discomfort)+state.comfort.discomfort*hours[0]});
   }
   beam.sort((a,b)=>a.cost-b.cost||a.kit-b.kit);
   beam=beam.slice(0,BEAM_WIDTH);
@@ -180,9 +198,9 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
         if(!validCapacity(states,kit,catalog,request.preference.carryCapacityUnits)) continue;
         const newActions=bits(prev.mask^choice.mask,catalog).length;
         const peak=Math.max(p.peak,choice.comfort.discomfort);
-        const discomfort=p.discomfort+choice.comfort.discomfort;
+        const discomfort=p.discomfort+choice.comfort.discomfort*hours[t];
         const actions=p.actions+newActions;
-        const cost=peak*70+discomfort+actions*request.preference.actionCost+sumUnits(kit,catalog)*0.025;
+        const cost=peakCost(peak)+discomfort+actions*request.preference.actionCost+sumUnits(kit,catalog)*0.025;
         next.push({states,kit,peak,discomfort,actions,cost});
       }
     }
@@ -214,9 +232,15 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
       putOnIds:put,takeOffIds:taken,reason:sceneReason(scene,state.comfort),comfort:state.comfort});
   }
   if(winner.peak>=2.5) warnings.push('部分场景预计存在明显不适；请调整衣物、场景温度或行程设置');
+  if(timeline.some(x=>{
+    const d=x.comfort.regionalDiscomfort;
+    return Math.max(d.torso,d.arms,d.legs,d.feet)>=3.5;
+  }))
+    warnings.push('部分身体部位的局部不适较高，请核实衣物覆盖情况并考虑替换单品');
   if(timeline.some(x=>x.comfort.protectionPenalty>0)) warnings.push('部分场景的防风、防雨或着装要求不能由已确认属性的衣物完全满足');
-  warnings.push('热舒适使用待校准的经验模型，当前分数不能视为实测 clo 或舒适保证');
-  return {schemaVersion:2,engineVersion:'layered-v2.1-prototype',
+  if(timeline.some(x=>x.comfort.confidence==='low')) warnings.push('部分天气或衣物覆盖信息未录入，局部舒适度估计可信度较低');
+  warnings.push('V2.2 使用经验相对保暖模型；当前结果并非 clo、PMV、PPD 或全天舒适保证');
+  return {schemaVersion:2,engineVersion:'layered-v2.2-prototype',
     status:warnings.length>1?'limited':'ok',wardrobeItemIds:ids(winner.kit,catalog),
     initialWornIds:timeline[0].wornIds.slice(),initialCarriedIds:timeline[0].carriedIds.slice(),
     timeline,peakDiscomfort:winner.peak,totalActions:winner.actions,warnings};
