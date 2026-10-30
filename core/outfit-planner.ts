@@ -1,0 +1,223 @@
+import {assessComfort} from './comfort';
+import {compatibleZone,layerCompare,layerOrder} from './layering';
+import {ComfortBreakdown, LayerGarment, LayeredOutfitPlan, PlanRequest,
+  PlannedScene, PlanScene, Zone} from './layered-types';
+
+interface State {mask:number; comfort:ComfortBreakdown;}
+interface BeamNode {
+  states:State[]; kit:number; peak:number; discomfort:number;
+  actions:number; cost:number;
+}
+const BEAM_WIDTH=65;
+const CHOICES_PER_SCENE=320;
+function bits(mask:number, catalog:LayerGarment[]):LayerGarment[] {
+  return catalog.filter((_,i)=>(mask&(1<<i))!==0);
+}
+function ids(mask:number,catalog:LayerGarment[]):string[] {
+  return bits(mask,catalog).sort(layerCompare).map(g=>g.id);
+}
+function carriedUnits(kit:number,worn:number,catalog:LayerGarment[]):number {
+  return bits(kit&~worn,catalog).reduce((v,g)=>v+g.carryUnits,0);
+}
+function sumUnits(mask:number,catalog:LayerGarment[]):number {
+  return bits(mask,catalog).reduce((v,g)=>v+g.carryUnits,0);
+}
+function chooseCatalog(items:LayerGarment[]):{catalog:LayerGarment[];truncated:boolean} {
+  const maxRole:{[key:string]:number}={
+    skin:1,base:2,mid:2,insulation:3,shell:2,
+    lowerBase:1,lowerOuter:2,lowerShell:1,shoes:3
+  };
+  const pool=items.filter(g=>g.status==='ready').slice().sort((a,b)=>
+    a.zone.localeCompare(b.zone)||layerOrder(a)-layerOrder(b)||
+    b.warmth-a.warmth||a.id.localeCompare(b.id));
+  const count:{[key:string]:number}={};
+  const chosen:LayerGarment[]=[];
+  const limits:{[key:string]:number}={upper:9,lower:4,feet:2};
+  const zoned:{[key:string]:number}={};
+  for(const g of pool) {
+    if((count[g.role]||0)>=maxRole[g.role] || (zoned[g.zone]||0)>=limits[g.zone]) continue;
+    count[g.role]=(count[g.role]||0)+1;
+    zoned[g.zone]=(zoned[g.zone]||0)+1;
+    chosen.push(g);
+  }
+  return {catalog:chosen.sort(layerCompare),truncated:chosen.length<pool.length};
+}
+function zoneStates(catalog:LayerGarment[],scene:PlanScene,preference:PlanRequest['preference'],
+  zone:Zone,limit:number):number[] {
+  const indices:number[]=[];
+  for(let i=0;i<catalog.length;i++) if(catalog[i].zone===zone) indices.push(i);
+  const ranked:{mask:number;score:number;key:string}[]=[];
+  for(let sub=1;sub<(1<<indices.length);sub++) {
+    let mask=0;
+    for(let k=0;k<indices.length;k++) if(sub&(1<<k)) mask|=(1<<indices[k]);
+    const items=bits(mask,catalog);
+    if(!compatibleZone(items,zone)) continue;
+    const score=assessComfort(scene,preference,items);
+    let value=zone==='upper' ? Math.pow(score.upperNeed-score.upperProvided,2) :
+      zone==='lower' ? Math.pow(score.lowerNeed-score.lowerProvided,2) : 0;
+    if(zone==='upper' && scene.environment==='outdoor') {
+      if((scene.windSpeedMs || 0)>=5 && !items.some(g=>g.windproof)) value+=1.4;
+      if((scene.precipitationProbability || 0)>=0.5 && !items.some(g=>g.rainproof)) value+=2.5;
+    }
+    if(zone==='upper' && scene.dressCode==='smartCasual' && !items.some(g=>g.smartCasual)) value+=1.5;
+    if(zone==='feet' && scene.environment==='outdoor' && (scene.precipitationProbability || 0)>=0.5 &&
+      !items.some(g=>g.rainReady)) value+=0.9;
+    value+=0.018*sumUnits(mask,catalog) + 0.012*items.length;
+    ranked.push({mask,score:value,key:ids(mask,catalog).join(',')});
+  }
+  ranked.sort((a,b)=>a.score-b.score||a.key.localeCompare(b.key));
+  return ranked.slice(0,limit).map(x=>x.mask);
+}
+function possibleStates(scene:PlanScene,pref:PlanRequest['preference'],catalog:LayerGarment[]):State[] {
+  const upper=zoneStates(catalog,scene,pref,'upper',20);
+  const lower=zoneStates(catalog,scene,pref,'lower',8);
+  const shoes=zoneStates(catalog,scene,pref,'feet',2);
+  const result:State[]=[];
+  for(const u of upper) for(const l of lower) for(const f of shoes) {
+    const mask=u|l|f;
+    const comfort=assessComfort(scene,pref,bits(mask,catalog));
+    result.push({mask,comfort});
+  }
+  result.sort((a,b)=>a.comfort.discomfort-b.comfort.discomfort||
+    sumUnits(a.mask,catalog)-sumUnits(b.mask,catalog)||a.mask-b.mask);
+  return result.slice(0,CHOICES_PER_SCENE);
+}
+function permittedChange(previous:number,current:number,opportunity:PlanScene['changeOpportunity'],
+  catalog:LayerGarment[]):boolean {
+  const changed=previous^current;
+  if(changed===0) return true;
+  if(opportunity==='none') return false;
+  for(let i=0;i<catalog.length;i++) if(changed&(1<<i)) {
+    const item=catalog[i];
+    if(item.changePrivacy==='fixed') return false;
+    if(opportunity==='public' && item.changePrivacy==='private') return false;
+    if(opportunity==='public') {
+      // Public changing cannot access an inner layer through a *still-worn*
+      // outer garment. Conservative approximation avoids impossible actions.
+      for(let j=0;j<catalog.length;j++) {
+        if(i===j || !(previous&(1<<j)) || !(current&(1<<j))) continue;
+        const outer=catalog[j];
+        if(outer.zone===item.zone && layerOrder(outer)>layerOrder(item)) return false;
+      }
+    }
+  }
+  return true;
+}
+function validCapacity(states:State[],kit:number,catalog:LayerGarment[],capacity:number):boolean {
+  return states.every(s=>carriedUnits(kit,s.mask,catalog)<=capacity+1e-9);
+}
+function sceneReason(s:PlanScene,c:ComfortBreakdown):string {
+  const origin=s.environment==='outdoor'?'室外':'室内';
+  const extra=c.protectionPenalty>0?'；部分风雨或着装要求尚未得到满足':'';
+  return origin+' '+(s.temperatureC===null?'温度待确认':s.temperatureC+'℃')+
+    '，按活动量与分层保暖需求调整衣物'+extra;
+}
+function noPlan(warnings:string[]):LayeredOutfitPlan {
+  return {schemaVersion:2,engineVersion:'layered-v2.1-prototype',status:'unavailable',
+    wardrobeItemIds:[],initialWornIds:[],initialCarriedIds:[],timeline:[],
+    peakDiscomfort:0,totalActions:0,warnings};
+}
+
+/** Pure, deterministic V2 prototype. All clothing is brought at departure.
+ *  It remains either worn or packed at every scene; no teleportation or storage.
+ *  A bounded beam search is a heuristic, not an optimality proof.
+ */
+export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
+  const warnings:string[]=[];
+  if(request.schemaVersion!==2 || request.scenes.length===0) return noPlan(['需要至少一个有效行程时段']);
+  const scenes=request.scenes.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const unique=new Set<string>();
+  for(const s of scenes) {
+    if(unique.has(s.id)||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||
+      Date.parse(s.start)>=Date.parse(s.end)||
+      (s.temperatureC!==null&&!Number.isFinite(s.temperatureC))||
+      (s.precipitationProbability!==null&&(s.precipitationProbability<0||s.precipitationProbability>1))||
+      (s.windSpeedMs!==null&&s.windSpeedMs<0)) return noPlan(['行程时间、天气或时段 ID 无效']);
+    unique.add(s.id);
+  }
+  for(let i=1;i<scenes.length;i++) if(Date.parse(scenes[i].start)<Date.parse(scenes[i-1].end)) {
+    return noPlan(['行程时段重叠；请将室内外活动拆成不重叠的连续场景']);
+  }
+  if(!Number.isFinite(request.preference.carryCapacityUnits)||request.preference.carryCapacityUnits<0||
+    !Number.isFinite(request.preference.actionCost)||request.preference.actionCost<0) return noPlan(['个人携带容量或动作成本无效']);
+  const excluded=new Set(request.excludedIds||[]);
+  const knownIds=new Set<string>();
+  for(const g of request.garments) {
+    if(!g.id||knownIds.has(g.id)||!Number.isFinite(g.warmth)||!Number.isFinite(g.bulk)||
+      !Number.isFinite(g.maxInnerBulk)||!Number.isFinite(g.carryUnits)||g.warmth<0||g.bulk<0||g.carryUnits<0)
+      return noPlan(['衣物属性无效或存在重复 ID']);
+    knownIds.add(g.id);
+  }
+  const {catalog,truncated}=chooseCatalog(request.garments.filter(g=>!excluded.has(g.id)));
+  if(truncated) warnings.push('衣柜单品过多，本次仅搜索有限数量的候选衣物；结果可能不是全局最优');
+  for(const zone of ['upper','lower','feet']) if(!catalog.some(g=>g.zone===zone)) {
+    return noPlan(['衣柜缺少可用的上装、下装或鞋履，无法生成完整真实衣物穿搭']);
+  }
+  const required=request.requiredIds||[];
+  if(required.some(id=>!catalog.some(g=>g.id===id))) return noPlan(['指定保留的衣物不存在、不可用或超出本次搜索范围']);
+  const requiredMask=catalog.reduce((mask,g,i)=>required.includes(g.id)?mask|(1<<i):mask,0);
+  if(scenes.some(s=>s.temperatureC===null)) warnings.push('部分时段温度未知，使用临时估计，需由用户确认');
+  if(scenes.some(s=>s.environment==='outdoor' && (s.windSpeedMs===null || s.precipitationProbability===null)))
+    warnings.push('部分室外风雨数据缺失，防护判断可能不充分');
+  const allStates=scenes.map(s=>possibleStates(s,request.preference,catalog));
+  if(allStates.some(states=>states.length===0)) return noPlan(['没有可穿的分层组合，检查衣物尺寸、版型或叠穿角色']);
+  let beam:BeamNode[]=[];
+  for(const state of allStates[0]) {
+    const kit=state.mask;
+    beam.push({states:[state],kit,peak:state.comfort.discomfort,
+      discomfort:state.comfort.discomfort,actions:0,cost:state.comfort.discomfort*70+state.comfort.discomfort});
+  }
+  beam.sort((a,b)=>a.cost-b.cost||a.kit-b.kit);
+  beam=beam.slice(0,BEAM_WIDTH);
+  for(let t=1;t<scenes.length;t++) {
+    const next:BeamNode[]=[];
+    for(const p of beam) {
+      const prev=p.states[p.states.length-1];
+      for(const choice of allStates[t]) {
+        if(!permittedChange(prev.mask,choice.mask,scenes[t].changeOpportunity,catalog)) continue;
+        const kit=p.kit|choice.mask;
+        const states=p.states.concat([choice]);
+        if(!validCapacity(states,kit,catalog,request.preference.carryCapacityUnits)) continue;
+        const newActions=bits(prev.mask^choice.mask,catalog).length;
+        const peak=Math.max(p.peak,choice.comfort.discomfort);
+        const discomfort=p.discomfort+choice.comfort.discomfort;
+        const actions=p.actions+newActions;
+        const cost=peak*70+discomfort+actions*request.preference.actionCost+sumUnits(kit,catalog)*0.025;
+        next.push({states,kit,peak,discomfort,actions,cost});
+      }
+    }
+    next.sort((a,b)=>a.cost-b.cost||a.actions-b.actions||a.kit-b.kit);
+    // Same last outfit and kit share the future options: only retain better prefix.
+    const seen=new Set<string>();
+    beam=[];
+    for(const n of next) {
+      const key=n.kit+':'+n.states[n.states.length-1].mask;
+      if(seen.has(key)) continue;
+      seen.add(key);beam.push(n);
+      if(beam.length===BEAM_WIDTH) break;
+    }
+    if(beam.length===0) return noPlan(['穿脱条件或背包容量无法满足全天行程；可增加更衣机会或携带容量']);
+  }
+  const eligible=beam.filter(node=>(node.kit&requiredMask)===requiredMask &&
+    validCapacity(node.states,node.kit,catalog,request.preference.carryCapacityUnits));
+  eligible.sort((a,b)=>a.cost-b.cost||a.actions-b.actions||a.kit-b.kit);
+  if(eligible.length===0) return noPlan(['指定保留衣物与全天舒适、穿脱或容量约束无法同时满足']);
+  const winner=eligible[0];
+  const timeline:PlannedScene[]=[];
+  for(let i=0;i<scenes.length;i++) {
+    const scene=scenes[i],state=winner.states[i];
+    const previous=i===0?state.mask:winner.states[i-1].mask;
+    const taken=bits(previous&~state.mask,catalog).sort((a,b)=>-layerCompare(a,b)).map(g=>g.id);
+    const put=bits(state.mask&~previous,catalog).sort(layerCompare).map(g=>g.id);
+    timeline.push({sceneId:scene.id,scene:scene.label,startTime:scene.start,endTime:scene.end,
+      wornIds:ids(state.mask,catalog),carriedIds:ids(winner.kit&~state.mask,catalog),
+      putOnIds:put,takeOffIds:taken,reason:sceneReason(scene,state.comfort),comfort:state.comfort});
+  }
+  if(winner.peak>=2.5) warnings.push('部分场景预计存在明显不适；请调整衣物、场景温度或行程设置');
+  if(timeline.some(x=>x.comfort.protectionPenalty>0)) warnings.push('部分场景的防风、防雨或着装要求不能由已确认属性的衣物完全满足');
+  warnings.push('热舒适使用待校准的经验模型，当前分数不能视为实测 clo 或舒适保证');
+  return {schemaVersion:2,engineVersion:'layered-v2.1-prototype',
+    status:warnings.length>1?'limited':'ok',wardrobeItemIds:ids(winner.kit,catalog),
+    initialWornIds:timeline[0].wornIds.slice(),initialCarriedIds:timeline[0].carriedIds.slice(),
+    timeline,peakDiscomfort:winner.peak,totalActions:winner.actions,warnings};
+}
