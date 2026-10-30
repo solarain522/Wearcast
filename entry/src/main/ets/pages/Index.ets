@@ -1,6 +1,10 @@
 import { common } from '@kit.AbilityKit';
 import { LocalStore, blankState } from '../data/LocalStore';
+import { WardrobePage } from '../components/WardrobePage';
+import { WardrobeStore } from '../data/WardrobeStore';
 import { WeatherClient, API_BASE_URL } from '../data/WeatherClient';
+import { RegionClient, RegionOption } from '../data/RegionClient';
+import { detectAdministrativeArea, LocationCandidate } from '../data/LocationService';
 import { demoWeather } from '../data/DemoWeather';
 import { LocalState, Profile, RecommendRequest, Recommendation, WeatherEnvelope, RoutineSegment, Segment, Feedback, Conflict, Warning, Reason, TimelineItem, Garment, SceneAdjustment } from '../domain/models';
 import { SCHEMA_VERSION, CLOTHES, garment } from '../domain/config';
@@ -15,8 +19,8 @@ const CITY_LIST:CityOption[]=[
   {id:'cn-hangzhou',name:'杭州',region:'浙江'},{id:'cn-xian',name:'西安',region:'陕西'},
   {id:'cn-nanjing',name:'南京',region:'江苏'},{id:'cn-guangzhou',name:'广州',region:'广东'}
 ];
-function defaultProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive'):Profile {
-  return {schemaVersion:1,revision:1,cityId:city,thermalPreference:thermal,excludedCategories:[],carryPreference:'normal'};
+function defaultProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive',label:string):Profile {
+  return {schemaVersion:1,revision:1,cityId:city,cityLabel:label,thermalPreference:thermal,excludedCategories:[],carryPreference:'normal'};
 }
 function emptyRoutine():RoutineSegment {
   return {id:'seg-'+Date.now(),label:'新活动',startHHmm:'08:00',endHHmm:'09:00',environment:'mixed',
@@ -45,15 +49,32 @@ struct ChoiceChip {
 struct Index {
   private store:LocalStore | null=null;
   private client:WeatherClient=new WeatherClient();
+  private regionClient:RegionClient=new RegionClient();
   private sequence:number=0;
+  private regionSequence:number=0;
   @State private state:LocalState=blankState();
   @State private current:Recommendation|null=null;
   @State private loading:boolean=true;
   @State private mode:string='live';
   @State private tab:number=0;
   @State private notice:string='';
-  @State private cityQuery:string='';
   @State private chosenCity:string='cn-xian';
+  @State private chosenCityLabel:string='陕西 · 西安';
+  @State private regionPickerOpen:boolean=false;
+  @State private regionQuery:string='';
+  @State private regionProvinces:RegionOption[]=[];
+  @State private regionCities:RegionOption[]=[];
+  @State private regionCounties:RegionOption[]=[];
+  @State private regionResults:RegionOption[]=[];
+  @State private regionSelectedProvince:string='';
+  @State private regionSelectedCity:string='';
+  @State private regionProvinceIndex:number=0;
+  @State private regionCityIndex:number=0;
+  @State private regionCountyIndex:number=0;
+  @State private regionCandidate:RegionOption|null=null;
+  @State private regionBusy:boolean=false;
+  @State private regionCatalogStatus:string='';
+  @State private locationBusy:boolean=false;
   @State private chosenThermal:'coldSensitive'|'neutral'|'heatSensitive'='neutral';
   @State private feedbackOpen:boolean=false;
   @State private chosenFeedbackSegment:string='';
@@ -77,6 +98,7 @@ struct Index {
       this.state=await this.store.load('live');
       if(this.state.profile) {
         this.chosenCity=this.state.profile.cityId;
+        this.chosenCityLabel=this.state.profile.cityLabel || CITY_LIST.find(x=>x.id===this.chosenCity)?.name || this.chosenCity;
         this.chosenThermal=this.state.profile.thermalPreference;
         await this.refresh();
       }
@@ -140,18 +162,170 @@ struct Index {
   }
   private async finishOnboard():Promise<void> {
     const s=this.copyState();s.inputRevision++;
-    s.profile=defaultProfile(this.chosenCity,this.chosenThermal);
+    s.profile=defaultProfile(this.chosenCity,this.chosenThermal,this.chosenCityLabel);
     await this.persist(s);
     await this.refresh();
   }
-  private async updateProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive',carry:'minimal'|'normal',excluded:string[]):Promise<void> {
+  private async updateProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive',carry:'minimal'|'normal',excluded:string[],regionLabel:string=''):Promise<void> {
     if(!this.state.profile)return;
     const p=JSON.parse(JSON.stringify(this.state.profile)) as Profile;
-    p.revision++;p.cityId=city;p.thermalPreference=thermal;p.carryPreference=carry;p.excludedCategories=excluded;
+    p.revision++;p.cityId=city;if(regionLabel)p.cityLabel=regionLabel;p.thermalPreference=thermal;p.carryPreference=carry;p.excludedCategories=excluded;
     this.temporaryExcludes=[];
     const s=this.copyState();s.profile=p;s.inputRevision++;
     await this.persist(s);
     await this.refresh();
+  }
+  // Three independent TextPicker wheels, with server-backed cascading options.
+  // Only the selected province and city are requested; the nationwide catalog
+  // stays on the backend, so opening the picker does not download every county.
+  private async openRegionPicker():Promise<void> {
+    this.regionPickerOpen=true;
+    this.regionCandidate=null;this.regionQuery='';this.regionResults=[];
+    this.regionProvinces=[];this.regionCities=[];this.regionCounties=[];
+    this.regionProvinceIndex=0;this.regionCityIndex=0;this.regionCountyIndex=0;
+    this.regionSelectedProvince='';this.regionSelectedCity='';
+    this.regionCatalogStatus='';
+    await this.fetchProvinces();
+  }
+  private async fetchProvinces():Promise<void> {
+    const ticket=++this.regionSequence;
+    this.regionBusy=true;
+    try {
+      const result=await this.regionClient.children();
+      if(ticket!==this.regionSequence)return;
+      this.regionProvinces=result.items;
+      this.regionCatalogStatus=result.catalogMode==='national'?
+        '全国地区字典已加载，共 '+result.regionCount+' 条':
+        '当前服务仅包含六个示例城市，请先导入全国数据并部署';
+      if(result.items.length>0){
+        // Reopen near the saved province/municipality instead of always starting at Beijing.
+        const savedId=this.state.profile?.cityId || this.chosenCity;
+        const savedLabel=this.state.profile?.cityLabel || this.chosenCityLabel;
+        const savedIndex=result.items.findIndex((r:RegionOption)=>
+          (savedId.length===6 && /^\d{6}$/.test(savedId) && savedId.slice(0,2)===r.id.slice(0,2)) ||
+          (savedLabel.indexOf(r.name)>=0));
+        const index=savedIndex>=0?savedIndex:0;
+        await this.pickProvince(result.items[index],index,savedId);
+      }
+    }catch(_e){if(ticket===this.regionSequence)this.notice='地区列表获取失败，请检查网络并重试';}
+    finally{if(ticket===this.regionSequence)this.regionBusy=false;}
+  }
+  private async pickProvince(r:RegionOption,index:number,preferredId:string=''):Promise<void> {
+    const ticket=++this.regionSequence;
+    this.regionProvinceIndex=index;
+    this.regionCityIndex=0;this.regionCountyIndex=0;
+    this.regionSelectedProvince=r.id;this.regionSelectedCity='';
+    this.regionCities=[];this.regionCounties=[];this.regionResults=[];
+    this.regionCandidate=null;
+    if(r.level==='city'){
+      // Fallback mode: the backend only has six city-level options.
+      this.regionCandidate=r;this.regionBusy=false;return;
+    }
+    this.regionBusy=true;
+    try {
+      const result=await this.regionClient.children(r.id);
+      if(ticket!==this.regionSequence)return;
+      this.regionCities=result.items;
+      if(result.items.length>0){
+        const savedLabel=this.state.profile?.cityLabel || this.chosenCityLabel;
+        const cityIndex=preferredId.length===6?result.items.findIndex((c:RegionOption)=>
+          c.id===preferredId || c.id.slice(0,4)===preferredId.slice(0,4)):-1;
+        const labelIndex=cityIndex<0 && preferredId!==''?
+          result.items.findIndex((c:RegionOption)=>savedLabel.indexOf(c.name)>=0):-1;
+        const indexToUse=cityIndex>=0?cityIndex:(labelIndex>=0?labelIndex:0);
+        await this.pickCity(result.items[indexToUse],indexToUse,preferredId);
+      }else{
+        this.regionCandidate=r;
+      }
+    }catch(_e){if(ticket===this.regionSequence)this.notice='加载城市失败，请重试';}
+    finally{if(ticket===this.regionSequence)this.regionBusy=false;}
+  }
+  private async pickCity(r:RegionOption,index:number,preferredId:string=''):Promise<void> {
+    const ticket=++this.regionSequence;
+    this.regionCityIndex=index;
+    this.regionCountyIndex=0;
+    this.regionSelectedCity=r.id;
+    this.regionCandidate=null;
+    this.regionCounties=[];
+    this.regionBusy=true;
+    try {
+      const result=await this.regionClient.children(r.id);
+      if(ticket!==this.regionSequence)return;
+      this.regionCounties=result.items;
+      if(result.items.length>0){
+        const savedIndex=preferredId!==''?result.items.findIndex((c:RegionOption)=>c.id===preferredId):-1;
+        this.regionCountyIndex=savedIndex>=0?savedIndex:0;
+        this.regionCandidate=result.items[this.regionCountyIndex];
+      }else{
+        // District list can legitimately be absent for a city-level place.
+        this.regionCandidate=r;
+      }
+    }catch(_e){
+      if(ticket===this.regionSequence){this.regionCandidate=r;this.notice='加载区县失败，请重试';}
+    }
+    finally{if(ticket===this.regionSequence)this.regionBusy=false;}
+  }
+  private onProvinceWheel(index:number):void {
+    if(index<0||index>=this.regionProvinces.length)return;
+    const target=this.regionProvinces[index];
+    if(target.id!==this.regionSelectedProvince)this.pickProvince(target,index);
+  }
+  private onCityWheel(index:number):void {
+    if(index<0||index>=this.regionCities.length)return;
+    const target=this.regionCities[index];
+    if(target.id!==this.regionSelectedCity)this.pickCity(target,index);
+  }
+  private onCountyWheel(index:number):void {
+    if(index<0||index>=this.regionCounties.length)return;
+    this.regionCountyIndex=index;
+    this.regionCandidate=this.regionCounties[index];
+  }
+  private showRegionWheels():void {
+    this.regionQuery='';this.regionResults=[];
+    this.regionCandidate=this.regionCounties[this.regionCountyIndex] ||
+      this.regionCities[this.regionCityIndex] || this.regionProvinces[this.regionProvinceIndex] || null;
+  }
+  private async searchRegion():Promise<void> {
+    const q=this.regionQuery.trim();
+    if(q.length<1){this.notice='请输入城市或区县名称';return;}
+    this.regionBusy=true;
+    try {
+      const result=await this.regionClient.search(q);
+      this.regionResults=result.items;
+      if(result.items.length>0)this.regionCandidate=null;
+      if(!result.items.length)this.notice='没有匹配结果，可尝试上级城市名称';
+    }catch(_e){this.notice='搜索失败，请检查网络';}
+    finally{this.regionBusy=false;}
+  }
+  private async detectRegion():Promise<void> {
+    this.locationBusy=true;this.regionPickerOpen=true;
+    try {
+      const context=this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const found:LocationCandidate=await detectAdministrativeArea(context);
+      const term=found.district||found.city;
+      const result=await this.regionClient.search(term);
+      const matches=result.items.filter(x=>
+        (!found.province||x.province.includes(found.province)||found.province.includes(x.province)) &&
+        (!found.city||x.city.includes(found.city)||found.city.includes(x.city)));
+      this.regionResults=matches.length?matches:result.items;
+      this.regionCandidate=matches.length===1?matches[0]:null;
+      this.regionQuery=term;
+      this.notice=this.regionCandidate?'已识别 '+this.regionCandidate.label+'，请确认后保存':'定位候选可能不唯一，请确认正确的地区';
+    }catch(e){this.notice=e instanceof Error?e.message:'定位失败，可使用手动搜索';}
+    finally{this.locationBusy=false;}
+  }
+  private async saveRegionSelection():Promise<void> {
+    const choice=this.regionCandidate;
+    if(!choice)return;
+    if(this.state.profile){
+      await this.updateProfile(choice.id,this.state.profile.thermalPreference,this.state.profile.carryPreference,this.state.profile.excludedCategories,choice.label);
+    }else{
+      this.chosenCity=choice.id;this.chosenCityLabel=choice.label;
+    }
+    this.regionPickerOpen=false;
+    this.regionCandidate=null;
+    this.regionResults=[];
+    if(this.notice==='')this.notice='已选择 '+choice.label;
   }
   private async changeMode(next:string):Promise<void> {
     if(!this.store || this.mode===next)return;
@@ -284,7 +458,10 @@ struct Index {
   }
   private async clearEverything():Promise<void> {
     if(!this.store)return;
-    await this.store.clear();this.sequence++;
+    await this.store.clear();
+    // '清除本机全部资料'也要清除独立衣柜和照片，避免残留。
+    await new WardrobeStore(this.getUIContext().getHostContext() as common.UIAbilityContext).clearAll();
+    this.sequence++;
     this.state=blankState();this.current=null;this.mode='live';this.tab=0;this.clearConfirm=false;
     this.candidates=[];this.temporaryExcludes=[];this.notice='本机数据已清除';
   }
@@ -305,13 +482,11 @@ struct Index {
       Column({space:16}) {
         Text('欢迎使用 Wearcast').fontSize(28).fontWeight(FontWeight.Bold)
         Text('先用一分钟设置城市和冷热习惯。你可以跳过行程，直接查看一般参考。').fontSize(15).fontColor('#66727A')
-        Text('选择城市').fontWeight(FontWeight.Bold)
-        TextInput({placeholder:'搜索城市 / 省份',text:this.cityQuery}).onChange(v=>this.cityQuery=v)
-        ForEach(CITY_LIST.filter(x=>x.name.includes(this.cityQuery)||x.region.includes(this.cityQuery)),(c:CityOption)=>{
-          Button(c.name+' · '+c.region+(this.chosenCity===c.id?' ✓':''))
-            .backgroundColor(this.chosenCity===c.id?'#28766F':'#EAF0EF').fontColor(this.chosenCity===c.id?'#FFFFFF':'#294747')
-            .width('100%').onClick(()=>this.chosenCity=c.id)
-        },(c:CityOption)=>c.id)
+        Text('所在地区').fontWeight(FontWeight.Bold)
+        Text(this.chosenCityLabel).fontSize(15)
+        Button('搜索 / 选择全国省市区县').backgroundColor('#28766F').onClick(()=>this.openRegionPicker())
+        Button(this.locationBusy?'正在定位…':'自动定位当前位置').enabled(!this.locationBusy).onClick(()=>this.detectRegion())
+        if(this.regionPickerOpen){this.regionPicker()}
         Text('你的冷热倾向').fontWeight(FontWeight.Bold)
         Row() {
           ChoiceChip({label:'比较怕冷', selected:this.chosenThermal==='coldSensitive', onChoose:()=>this.chosenThermal='coldSensitive'})
@@ -511,13 +686,112 @@ struct Index {
     }.padding(15).backgroundColor('#FFFFFF').borderRadius(14).width('100%')
   }
   @Builder
+  private regionPicker() {
+    Column({space:10}) {
+      Text('选择省 / 市 / 区县').fontWeight(FontWeight.Bold).fontSize(16).width('100%')
+      Text('左右三列均可上下滑动。切换省份后城市和区县会自动更新。')
+        .fontColor('#667479').fontSize(12).width('100%')
+      Row({space:6}) {
+        TextInput({placeholder:'搜索城市或区县，例如：雁塔区',text:this.regionQuery})
+          .layoutWeight(1).onChange((v:string)=>this.regionQuery=v)
+        Button('搜索').onClick(()=>this.searchRegion())
+      }.width('100%')
+      if(this.regionCatalogStatus!=='') {
+        Text(this.regionCatalogStatus).fontSize(12).fontColor('#8E5D2B').width('100%')
+      }
+      if(this.regionResults.length>0) {
+        Row() {
+          Text('搜索结果').fontWeight(FontWeight.Medium).layoutWeight(1)
+          Button('返回滚轮').fontSize(12).backgroundColor('#E8F1EF').fontColor('#255D59')
+            .onClick(()=>this.showRegionWheels())
+        }.width('100%')
+        Scroll() {
+          Column({space:6}) {
+            ForEach(this.regionResults,(r:RegionOption)=>{
+              Button(r.label+(this.regionCandidate?.id===r.id?' ✓':''))
+                .fontColor(this.regionCandidate?.id===r.id?'#FFFFFF':'#255D59')
+                .backgroundColor(this.regionCandidate?.id===r.id?'#28766F':'#E8F1EF')
+                .width('100%').onClick(()=>this.regionCandidate=r)
+            },(r:RegionOption)=>r.id)
+          }.width('100%')
+        }.height(190).width('100%')
+      } else {
+        Row({space:2}) {
+          Column({space:4}) {
+            Text('省 / 自治区').fontColor('#667479').fontSize(12)
+            if(this.regionProvinces.length>0) {
+              TextPicker({range:this.regionProvinces.map((r:RegionOption)=>r.name)})
+                .selectedIndex(this.regionProvinceIndex)
+                .canLoop(false)
+                .defaultPickerItemHeight(38)
+                .selectedTextStyle({color:'#28766F',font:{size:15,weight:FontWeight.Medium}})
+                .textStyle({color:'#546A68',font:{size:13}})
+                .onChange((_value:string|string[],index:number|number[])=>{
+                  if(typeof index==='number')this.onProvinceWheel(index);
+                })
+                .width('100%').height(185)
+            }else{
+              Text('加载中…').fontColor('#81918F').fontSize(12).height(185)
+            }
+          }.layoutWeight(1)
+          Column({space:4}) {
+            Text('市 / 州').fontColor('#667479').fontSize(12)
+            if(this.regionCities.length>0) {
+              TextPicker({range:this.regionCities.map((r:RegionOption)=>r.name)})
+                .selectedIndex(this.regionCityIndex)
+                .canLoop(false)
+                .defaultPickerItemHeight(38)
+                .selectedTextStyle({color:'#28766F',font:{size:15,weight:FontWeight.Medium}})
+                .textStyle({color:'#546A68',font:{size:13}})
+                .onChange((_value:string|string[],index:number|number[])=>{
+                  if(typeof index==='number')this.onCityWheel(index);
+                })
+                .width('100%').height(185)
+            }else{
+              Text(this.regionBusy?'加载中…':'暂无城市').fontColor('#81918F').fontSize(12).height(185)
+            }
+          }.layoutWeight(1)
+          Column({space:4}) {
+            Text('区 / 县').fontColor('#667479').fontSize(12)
+            if(this.regionCounties.length>0) {
+              TextPicker({range:this.regionCounties.map((r:RegionOption)=>r.name)})
+                .selectedIndex(this.regionCountyIndex)
+                .canLoop(false)
+                .defaultPickerItemHeight(38)
+                .selectedTextStyle({color:'#28766F',font:{size:15,weight:FontWeight.Medium}})
+                .textStyle({color:'#546A68',font:{size:13}})
+                .onChange((_value:string|string[],index:number|number[])=>{
+                  if(typeof index==='number')this.onCountyWheel(index);
+                })
+                .width('100%').height(185)
+            }else{
+              Text(this.regionBusy?'加载中…':'使用市级').fontColor('#81918F').fontSize(12).height(185)
+            }
+          }.layoutWeight(1)
+        }.width('100%')
+      }
+      if(this.regionBusy) { Text('正在更新地区…').fontSize(12).fontColor('#667479') }
+      if(this.regionCandidate) {
+        Text('待确认：'+this.regionCandidate!.label).fontColor('#255D59').fontSize(13).width('100%')
+        Button('确定并使用此地区').backgroundColor('#28766F').width('100%')
+          .enabled(!this.regionBusy).onClick(()=>this.saveRegionSelection())
+      }
+      Button('取消').backgroundColor('#E7EDEC').fontColor('#385953')
+        .width('100%').onClick(()=>this.regionPickerOpen=false)
+    }.padding(12).backgroundColor('#FFFFFF').borderRadius(12).width('100%')
+  }
+  @Builder
   private profile() {
     Column({space:12}) {
       Text('我的').fontSize(24).fontWeight(FontWeight.Bold).width('100%')
-      Text('城市').fontWeight(FontWeight.Bold).width('100%')
-      ForEach(CITY_LIST,(c:CityOption)=>{
-        ChoiceChip({label:c.name, selected:this.state.profile!.cityId===c.id, onChoose:()=>this.updateProfile(c.id,this.state.profile!.thermalPreference,this.state.profile!.carryPreference,this.state.profile!.excludedCategories)})
-      },(c:CityOption)=>c.id)
+      Text('天气地区').fontWeight(FontWeight.Bold).width('100%')
+      Text(this.state.profile!.cityLabel || CITY_LIST.find(x=>x.id===this.state.profile!.cityId)?.name || this.state.profile!.cityId)
+        .fontSize(15).width('100%')
+      Row() {
+        Button('选择地区').backgroundColor('#28766F').onClick(()=>this.openRegionPicker())
+        Button(this.locationBusy?'定位中…':'自动定位').enabled(!this.locationBusy).onClick(()=>this.detectRegion())
+      }
+      if(this.regionPickerOpen){this.regionPicker()}
       Text('冷热倾向').fontWeight(FontWeight.Bold).width('100%')
       Row() {
         ChoiceChip({label:'怕冷', selected:this.state.profile!.thermalPreference==='coldSensitive', onChoose:()=>this.updateProfile(this.state.profile!.cityId,'coldSensitive',this.state.profile!.carryPreference,this.state.profile!.excludedCategories)})
@@ -541,7 +815,7 @@ struct Index {
         }.width('100%')
       },(a: SceneAdjustment)=>a.sceneKey)
       Text('天气数据来源：Open-Meteo（CC BY 4.0）；请核实发布及商用许可。').fontSize(12).fontColor('#667479')
-      Text('个人资料、行程与体感反馈保存在设备本地；网络仅查询城市级天气。').fontSize(12).fontColor('#667479')
+      Text('个人资料、行程、反馈、衣物记录和衣物照片保存在设备本地；网络只查询所选省市区县的天气。Wearcast 不上传衣物照片或定位坐标，系统逆地理编码可能使用网络服务。').fontSize(12).fontColor('#667479')
       if(this.mode==='live') {
         Button('进入演示模式').backgroundColor('#8D705B').onClick(()=>this.changeMode('demo'))
       } else {
@@ -562,7 +836,7 @@ struct Index {
         Text('Wearcast').fontSize(21).fontWeight(FontWeight.Bold).fontColor('#1D554E')
         Blank()
         if(this.state.profile) {
-          Text(CITY_LIST.find(x=>x.id===this.state.profile!.cityId)?.name||'城市未设置').fontSize(14)
+          Text(this.state.profile!.cityLabel||CITY_LIST.find(x=>x.id===this.state.profile!.cityId)?.name||'城市未设置').fontSize(12).maxLines(1)
         }
       }.padding({left:20,right:20,top:16,bottom:12}).width('100%')
       this.noticeBar()
@@ -573,6 +847,7 @@ struct Index {
           Column({space:14}) {
             if(this.tab===0) { this.today() }
             else if(this.tab===1) { this.schedule() }
+            else if(this.tab===2) { WardrobePage({mode:this.mode}) }
             else if(this.state.profile) { this.profile() }
           }.padding({left:18,right:18,top:10,bottom:32}).width('100%')
         }.layoutWeight(1).backgroundColor('#F4F7F6')
@@ -581,8 +856,10 @@ struct Index {
             .fontColor(this.tab===0?'#FFFFFF':'#39655F').onClick(()=>this.tab=0)
           Button('安排').layoutWeight(1).backgroundColor(this.tab===1?'#28766F':'#EDF2F1')
             .fontColor(this.tab===1?'#FFFFFF':'#39655F').onClick(()=>this.tab=1)
-          Button('我的').layoutWeight(1).backgroundColor(this.tab===2?'#28766F':'#EDF2F1')
+          Button('衣柜').layoutWeight(1).backgroundColor(this.tab===2?'#28766F':'#EDF2F1')
             .fontColor(this.tab===2?'#FFFFFF':'#39655F').onClick(()=>this.tab=2)
+          Button('我的').layoutWeight(1).backgroundColor(this.tab===3?'#28766F':'#EDF2F1')
+            .fontColor(this.tab===3?'#FFFFFF':'#39655F').onClick(()=>this.tab=3)
         }.padding(10).width('100%').backgroundColor('#FFFFFF')
       }
     }.width('100%').height('100%').backgroundColor('#F4F7F6')

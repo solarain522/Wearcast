@@ -1,1 +1,16 @@
-{"string":[{"name":"app_name","value":"Wearcast"},{"name":"module_desc","value":"按天气、行程与习惯规划穿衣"}]}
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "Wearcast"
+    },
+    {
+      "name": "module_desc",
+      "value": "按天气、行程与习惯规划穿衣"
+    },
+    {
+      "name": "location_permission_reason",
+      "value": "用于单次识别所在城市和区县，天气仍按所选地区查询；可随时手动选择。"
+    }
+  ]
+}
