@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recommend, temperatureBand, weatherDataStatus } from '../build/core/recommend.js';
 import { proposeCalibration, acceptCalibration, upsertFeedback } from '../build/core/calibration.js';
+import { RAIN_PROBABILITY } from '../build/core/config.js';
 const date='2026-10-29';
 function stamp(day,h) {return day+'T'+String(h).padStart(2,'0')+':00:00+08:00';}
 function seg(day,start,end,environment='outdoor',transport='walk',climate='neutral') {
@@ -28,6 +29,14 @@ test('S01 hour-aligned layers and evening rain',()=>{
   assert.ok(r.timeline[1].actions.some(a=>a.includes('脱下')));
   assert.ok(r.timeline[2].actions.some(a=>a.includes('雨具')));
   assert.ok(r.reasons.some(x=>x.code==='RAIN_WINDOW'));
+});
+
+test('rain probability threshold is a 0-1 ratio shared by the recommendation engine',()=>{
+  assert.equal(RAIN_PROBABILITY,0.4);
+  const atThreshold=recommend(req({segments:[seg(date,8,9)],prob:()=>RAIN_PROBABILITY,rain:()=>0}));
+  assert.ok(atThreshold.reasons.some(r=>r.code==='RAIN_WINDOW'));
+  const below=recommend(req({segments:[seg(date,8,9)],prob:()=>RAIN_PROBABILITY-0.001,rain:()=>0}));
+  assert.equal(below.reasons.some(r=>r.code==='RAIN_WINDOW'),false);
 });
 test('S02 different thermal preferences monotonic in demand in a fixed scene',()=>{
   const x=req({temps:()=>19});
@@ -130,4 +139,57 @@ test('S24 unavailable weather cannot masquerade as valid daily forecast',()=>{
   const x=req();x.weather.hourly=[];x.weather.fetchedAt='2026-10-28T00:00:00Z';
   assert.equal(recommend(x).status,'unavailable');
   assert.equal(recommend(x).outfit,null);
+});
+
+test('Stage5 apparent temperature is the thermal basis without double-counting humidity or wind',()=>{
+  const x=req({segments:[seg(date,8,9)],temps:()=>21,wind:()=>1,prob:()=>0.05,rain:()=>0});
+  x.weather.hourly.forEach(h=>{h.apparentTemperatureC=11;h.relativeHumidityPct=90;h.windGustMs=2;});
+  const r=recommend(x);
+  assert.ok(r.outfit?.outer.length===1);
+  assert.equal(r.environmentAdvice?.thermalSource,'apparent');
+  assert.ok(r.reasons.some(reason=>reason.code==='APPARENT_TEMPERATURE'));
+});
+
+test('Stage5 strong gust drives wind protection even when mean wind is mild',()=>{
+  const x=req({segments:[seg(date,8,9)],wind:()=>1});
+  x.weather.hourly.forEach(h=>{h.windGustMs=h.time.includes('08:00')?9:2;});
+  const r=recommend(x);
+  assert.equal(r.environmentAdvice?.windProtection,'recommended');
+  assert.ok(r.reasons.some(reason=>reason.code==='GUST_EXPOSURE'));
+});
+
+test('Stage5 warm high humidity creates breathability advice without changing thermal band directly',()=>{
+  const x=req({segments:[seg(date,8,9)],temps:()=>24});
+  x.weather.hourly.forEach(h=>{h.apparentTemperatureC=24;h.relativeHumidityPct=88;});
+  const r=recommend(x);
+  assert.equal(r.environmentAdvice?.breathability,'high');
+  assert.ok(r.reasons.some(reason=>reason.code==='HIGH_HUMIDITY'));
+});
+
+test('Stage5 high UV adds sun protection carry advice for outdoor activity',()=>{
+  const x=req({segments:[seg(date,8,9)]});
+  x.weather.daily=[{date,weatherCode:1,temperatureMaxC:22,temperatureMinC:14,apparentMaxC:22,apparentMinC:14,
+    precipitationProbabilityMax:0,precipitationSumMm:0,rainSumMm:0,snowfallSumCm:0,windSpeedMaxMs:2,windGustMaxMs:3,uvIndexMax:7,sunrise:stamp(date,6),sunset:stamp(date,18)}];
+  const r=recommend(x);
+  assert.equal(r.environmentAdvice?.sunProtection,'recommended');
+  assert.ok(r.carry.some(g=>g.categoryId==='sunProtection'));
+  assert.ok(r.reasons.some(reason=>reason.code==='UV_EXPOSURE'));
+});
+
+test('Stage5 snowfall prefers rain-ready footwear and does not invent umbrella for snow-only weather',()=>{
+  const x=req({segments:[seg(date,8,9)],prob:()=>0,rain:()=>0,temps:()=>5});
+  x.weather.hourly.forEach(h=>{h.snowfallCm=h.time.includes('08:00')?0.8:0;h.weatherCode=h.time.includes('08:00')?71:3;});
+  const r=recommend(x);
+  assert.equal(r.outfit?.footwear[0].categoryId,'rainSuitableShoes');
+  assert.equal(r.carry.some(g=>g.categoryId==='umbrella'),false);
+  assert.ok(r.reasons.some(reason=>reason.code==='SNOW_WINDOW'));
+});
+
+test('daily peak UV does not create a sun alert for nighttime or unconfirmed daylight',()=>{
+  for(const [hour,isDay,expected] of [[22,false,'none'],[22,undefined,'none'],[8,true,'recommended']]) {
+    const x=req({segments:[seg(date,hour,hour+1)]});
+    x.weather.hourly.forEach(h=>{h.isDay=isDay;});
+    x.weather.daily=[{date,uvIndexMax:9,sunrise:null,sunset:null}];
+    assert.equal(recommend(x).environmentAdvice.sunProtection,expected);
+  }
 });

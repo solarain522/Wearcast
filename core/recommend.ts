@@ -1,14 +1,22 @@
-import { RecommendRequest, Recommendation, Segment, HourlyWeather, Outfit, Reason, Warning, Conflict, TimelineItem, WeatherEnvelope } from './models';
-import { RULE_VERSION, SCHEMA_VERSION, TEMPLATES, garment, RAIN_PROBABILITY, STRONG_RAIN_MM, WIND_SPEED_MS, CYCLING_WIND_MS } from './config';
+import { RecommendRequest, Recommendation, Segment, HourlyWeather, Outfit, Reason, Warning, Conflict, TimelineItem, WeatherEnvelope, Garment } from './models';
+import { RULE_VERSION, SCHEMA_VERSION, TEMPLATES, garment, RAIN_PROBABILITY, STRONG_RAIN_MM, WIND_SPEED_MS, CYCLING_WIND_MS, STRONG_GUST_MS, HIGH_HUMIDITY_PCT, HUMIDITY_WARM_C, HIGH_UV_INDEX } from './config';
 import { validateSegments, validateWeather, toChinaDate } from './validation';
 
 type Need = { segment: Segment; low: number | null; high: number | null;
   demandLow: number | null; demandHigh: number | null;
-  wind: boolean; rain: boolean; strongRain: boolean; cyclingRain: boolean;
+  wind: boolean; gust: boolean; rain: boolean; strongRain: boolean; snow: boolean; cyclingRain: boolean;
+  highHumidity: boolean; highUV: boolean; apparentUsed: boolean;
   windUnknown: boolean; rainUnknown: boolean; unknownIndoor: boolean; sceneKey: string };
 type Candidate = { outfit: Outfit; id: string; min: number; max: number;
   outerId: string; gap: number; protection: number; actions: number; carry: number };
 function clamp(x:number):number {return Math.max(0,Math.min(4,x));}
+export function isSnowCode(code:number|null|undefined):boolean {return code!==null&&code!==undefined&&((code>=71&&code<=77)||code===85||code===86);}
+export function hasSnow(h:HourlyWeather):boolean {
+  return (h.snowfallCm||0)>0||isSnowCode(h.weatherCode);
+}
+export function hasLiquid(h:HourlyWeather):boolean {
+  return (h.rainMm||0)>0||(h.showersMm||0)>0;
+}
 export function temperatureBand(t:number): number {
   return t >= 25 ? 0 : t >= 19 ? 1 : t >= 12 ? 2 : t >= 5 ? 3 : 4;
 }
@@ -48,17 +56,36 @@ function analyze(req:RecommendRequest,s:Segment,warnings:Warning[]):Need {
   const b=Date.parse(s.end);
   const hw=overlappingHours(req.weather.hourly,a,b);
   const temps:number[]=[];
-  let wind=false,rain=false,strongRain=false,windUnknown=false,rainUnknown=false;
+  let wind=false,gust=false,rain=false,strongRain=false,snow=false,highHumidity=false,apparentUsed=false;
+  let windUnknown=false,rainUnknown=false;
   const outdoor = s.environment!=='indoor' && (s.environment==='outdoor'||s.outdoorMinutes>0);
+  const day=req.weather.daily?.find(d=>d.date===req.context.targetDate);
+  let highUV=false;
   if(outdoor) {
     for(let i=0;i<hw.length;i++) {
       const h=hw[i];
-      if(h.temperatureC!==null) temps.push(h.temperatureC);
+      const thermal=h.apparentTemperatureC!==undefined&&h.apparentTemperatureC!==null?h.apparentTemperatureC:h.temperatureC;
+      if(thermal!==null){temps.push(thermal);if(h.apparentTemperatureC!==undefined&&h.apparentTemperatureC!==null)apparentUsed=true;}
       if(h.windSpeedMs===null) windUnknown=true;
       else if(h.windSpeedMs >= (s.transport==='cycle'?CYCLING_WIND_MS:WIND_SPEED_MS)) wind=true;
-      if(h.precipitationProbability===null && h.precipitationMm===null) rainUnknown=true;
-      if((h.precipitationProbability!==null && h.precipitationProbability>=RAIN_PROBABILITY) || (h.precipitationMm!==null && h.precipitationMm>0)) rain=true;
-      if(h.precipitationMm!==null && h.precipitationMm>=STRONG_RAIN_MM) strongRain=true;
+      if(h.windGustMs!==undefined&&h.windGustMs!==null&&h.windGustMs>=STRONG_GUST_MS){gust=true;wind=true;}
+      const hourSnow=hasSnow(h);
+      if(hourSnow)snow=true;
+      const liquid=hasLiquid(h);
+      const genericPrecip=(h.precipitationProbability!==null&&h.precipitationProbability>=RAIN_PROBABILITY)||(h.precipitationMm!==null&&h.precipitationMm>0);
+      if(liquid||(!hourSnow&&genericPrecip))rain=true;
+      if(!hourSnow&&h.precipitationMm!==null&&h.precipitationMm>=STRONG_RAIN_MM)strongRain=true;
+      if(h.precipitationProbability===null&&h.precipitationMm===null)rainUnknown=true;
+      if(h.relativeHumidityPct!==undefined&&h.relativeHumidityPct!==null&&h.relativeHumidityPct>=HIGH_HUMIDITY_PCT&&thermal!==null&&thermal>=HUMIDITY_WARM_C)highHumidity=true;
+      if(h.uvIndex!==undefined&&h.uvIndex!==null) {
+        if(h.uvIndex>=HIGH_UV_INDEX)highUV=true;
+      } else if(day&&day.uvIndexMax!==null&&day.uvIndexMax>=HIGH_UV_INDEX) {
+        const start=Math.max(a,Date.parse(h.time)), end=Math.min(b,Date.parse(h.time)+3600000);
+        const daylight=day.sunrise&&day.sunset
+          ? start<Date.parse(day.sunset)&&end>Date.parse(day.sunrise)
+          : h.isDay===true;
+        if(start<end&&daylight)highUV=true;
+      }
     }
   }
   const missingTemp=outdoor && (hw.length===0||temps.length!==hw.length);
@@ -79,27 +106,26 @@ function analyze(req:RecommendRequest,s:Segment,warnings:Warning[]):Need {
     dLow=clamp(low+personal+activity+sceneDelta(req,key));
     dHigh=clamp(high+personal+activity+sceneDelta(req,key));
     if(s.environment==='mixed') {
-      // No precise inside/outside exposure times; use conservative union.
       const indoorNeed=clamp(indoorBase+personal+sceneDelta(req,sceneKey(s,indoorBase)));
       dLow=Math.min(dLow,indoorNeed);dHigh=Math.max(dHigh,indoorNeed);
       warn(warnings,'MIXED_EXPOSURE','混合活动未提供准确的室内外切换时间，按整个时段的天气保守估计');
     }
   } else {
-    warn(warnings,'MISSING_TEMPERATURE',s.label+'相关时段缺少气温，无法确定所需保暖档位');
+    warn(warnings,'MISSING_TEMPERATURE',s.label+'相关时段缺少气温或体感温度，无法确定所需保暖档位');
   }
   if(outdoor && rainUnknown) warn(warnings,'UNKNOWN_RAIN',s.label+'的降雨信息不完整，无法确认是否需要雨具');
   if(outdoor && windUnknown) warn(warnings,'UNKNOWN_WIND',s.label+'的风速信息不完整，无法确认挡风需求');
   if(unknownIndoor) warn(warnings,'UNKNOWN_INDOOR','室内温度未知，室内穿着仅供参考');
   const band=high===null?indoorBase:high;
   return {segment:s, low,high,demandLow:dLow,demandHigh:dHigh,
-    wind,rain,strongRain,cyclingRain:rain && s.transport==='cycle',windUnknown,rainUnknown,unknownIndoor,
-    sceneKey:sceneKey(s,band)};
+    wind,gust,rain,strongRain,snow,cyclingRain:rain && s.transport==='cycle',highHumidity,highUV,apparentUsed,
+    windUnknown,rainUnknown,unknownIndoor,sceneKey:sceneKey(s,band)};
 }
 function candidateOutfits(exclusions:string[], needs:Need[], goal:string):Candidate[] {
   const ans:Candidate[]=[];
   const needWind=needs.some(n=>n.wind);
   const formal=goal==='smartCasual'||needs.some(n=>n.segment.dressCode==='smartCasual');
-  const needRainShell=needs.some(n=>n.strongRain);
+  const needRainShell=needs.some(n=>n.strongRain||n.snow);
   for(let i=0;i<TEMPLATES.length;i++) {
     const t=TEMPLATES[i];
     if(formal && t.base!=='longSleeve') continue;
@@ -202,13 +228,19 @@ export function recommend(req:RecommendRequest):Recommendation {
     return empty(req,'conflict',dataStatus,warnings,conflicts);
   }
   const winner=candidates[0];
-  const anyWind=needs.some(n=>n.wind);const anyRain=needs.some(n=>n.rain);
-  const carry=[];
+  const anyWind=needs.some(n=>n.wind);const anyGust=needs.some(n=>n.gust);const anyRain=needs.some(n=>n.rain);
+  const anySnow=needs.some(n=>n.snow);const anyHumidity=needs.some(n=>n.highHumidity);const anyUV=needs.some(n=>n.highUV);
+  const apparentUsed=needs.some(n=>n.apparentUsed);
+  const carry:Garment[]=[];
   if(anyRain) {
     const cycling=needs.some(n=>n.cyclingRain);
     const rainGear=garment(cycling?'cyclingRainGear':'umbrella');
     if(!excluded.includes(rainGear.categoryId)) carry.push(rainGear);
     else warn(warnings,'RAIN_GEAR_EXCLUDED','预计有雨，但你排除了推荐雨具，请自行考虑安全的防雨方式');
+  }
+  if(anyUV) {
+    const sun=garment('sunProtection');
+    if(!excluded.includes(sun.categoryId))carry.push(sun);
   }
   const low=needs.filter(n=>n.demandLow!==null).map(n=>n.demandLow as number);
   const high=needs.filter(n=>n.demandHigh!==null).map(n=>n.demandHigh as number);
@@ -216,7 +248,12 @@ export function recommend(req:RecommendRequest):Recommendation {
   if(req.profile.thermalPreference==='coldSensitive') addReason(reasons,'COLD_PREFERENCE','已考虑你比较怕冷的偏好',[],{preference:'coldSensitive'});
   if(req.profile.thermalPreference==='heatSensitive') addReason(reasons,'HEAT_PREFERENCE','已考虑你比较怕热的偏好',[],{preference:'heatSensitive'});
   if(anyWind) addReason(reasons,'WIND_CYCLING',needs.some(n=>n.segment.transport==='cycle'&&n.wind)?'骑行时段有风，优先考虑挡风属性':'部分户外时段有风，优先考虑挡风属性',needs.filter(n=>n.wind).map(n=>n.segment.id),{wind:true});
+  if(anyGust) addReason(reasons,'GUST_EXPOSURE','部分户外时段阵风较强，外层优先选择稳定贴合、挡风的款式',needs.filter(n=>n.gust).map(n=>n.segment.id),{gust:true});
   if(anyRain) addReason(reasons,'RAIN_WINDOW','你实际外出的时段可能降雨，建议准备适用雨具',needs.filter(n=>n.rain).map(n=>n.segment.id),{rain:true});
+  if(anySnow) addReason(reasons,'SNOW_WINDOW','外出时段可能出现降雪，优先考虑防风防水外层和适雨鞋履',needs.filter(n=>n.snow).map(n=>n.segment.id),{snow:true});
+  if(anyHumidity) addReason(reasons,'HIGH_HUMIDITY','部分时段湿度较高且体感偏暖，内层优先选择透气、排汗的材质',needs.filter(n=>n.highHumidity).map(n=>n.segment.id),{humidity:true});
+  if(anyUV) addReason(reasons,'UV_EXPOSURE','户外时段 UV 较高，建议增加遮阳或防晒措施',needs.filter(n=>n.highUV).map(n=>n.segment.id),{uv:true});
+  if(apparentUsed) addReason(reasons,'APPARENT_TEMPERATURE','保暖档位优先使用体感温度；风、湿度和日照不再重复叠加到保暖档位',needs.filter(n=>n.apparentUsed).map(n=>n.segment.id),{apparentTemperature:true});
   if(needs.some(n=>n.unknownIndoor)) addReason(reasons,'UNKNOWN_INDOOR','室内温度未知，建议根据实际冷热调整',needs.filter(n=>n.unknownIndoor).map(n=>n.segment.id),{unknown:true});
   if(req.sceneAdjustments.some(a=>a.profileRevision===req.profile.revision && a.ruleVersion===RULE_VERSION && needs.some(n=>n.sceneKey===a.sceneKey))) {
     addReason(reasons,'CONFIRMED_FEEDBACK','已根据你确认过的相似场景反馈调整保暖建议',[],{confirmed:true});
@@ -229,6 +266,8 @@ export function recommend(req:RecommendRequest):Recommendation {
       else if(winner.outerId) actions.push('可脱下外套');
       else actions.push('保持当前穿着');
       if(n.rain) {actions.push(n.cyclingRain?'准备适用的骑行防雨装备，骑行时勿撑伞':'随身携带雨具');reasonsForSegment.push('RAIN_WINDOW');}
+      if(n.snow) {actions.push('优先穿防水包覆鞋并注意路面湿滑');reasonsForSegment.push('SNOW_WINDOW');}
+      if(n.highUV) {actions.push('准备遮阳或防晒用品');reasonsForSegment.push('UV_EXPOSURE');}
       if(n.wind) reasonsForSegment.push('WIND_CYCLING');
       timeline.push({segmentId:n.segment.id,start:n.segment.start,end:n.segment.end,actions,
         note:n.demandHigh===null?'此时段气温缺失，穿衣厚度待确认':n.segment.label+'：'+(n.unknownIndoor?'室内温度未知':'已结合该时段天气'),reasonCodes:reasonsForSegment});
@@ -239,8 +278,17 @@ export function recommend(req:RecommendRequest):Recommendation {
   if(needs.some(n=>n.demandHigh===null)) warn(warnings,'PARTIAL_SEGMENT','部分时段气温未知，当前建议仅适用于有数据的时段');
   const partial=warnings.some(w=>['MISSING_TEMPERATURE','UNKNOWN_INDOOR','UNKNOWN_RAIN','UNKNOWN_WIND','MIXED_EXPOSURE','PARTIAL_SEGMENT'].includes(w.code));
   const limited=!personal||partial||winner.gap>0||winner.protection>0;
+  const environmentalAdvice={
+    thermalSource:apparentUsed?'apparent' as const:'air' as const,
+    windProtection:anyGust?'recommended' as const:(anyWind?'consider' as const:'none' as const),
+    rainProtection:(anySnow||needs.some(n=>n.strongRain))?'recommended' as const:(anyRain?'consider' as const:'none' as const),
+    breathability:anyHumidity?'high' as const:'normal' as const,
+    sunProtection:anyUV?'recommended' as const:'none' as const,
+    footwear:(anySnow||needs.some(n=>n.strongRain))?'rainReady' as const:'normal' as const,
+    signals:([] as string[]).concat(anyGust?['强阵风']:[],anyRain?['降雨']:[],anySnow?['降雪']:[],anyHumidity?['高湿']:[],anyUV?['高UV']:[])
+  };
   return { schemaVersion:SCHEMA_VERSION,id:stableId(req),inputRevision:req.inputRevision,ruleVersion:RULE_VERSION,
     generatedAt:req.context.now,targetDate:req.context.targetDate,cityId:req.context.cityId,sourceMode:req.weather.sourceMode,
     status:limited?'limited':'ok',dataStatus:partial?'partial':dataStatus,weatherFetchedAt:req.weather.fetchedAt,
-    outfit:winner.outfit,carry,timeline,reasons,warnings,conflicts };
+    outfit:winner.outfit,carry,timeline,reasons,warnings,conflicts,environmentAdvice:environmentalAdvice };
 }

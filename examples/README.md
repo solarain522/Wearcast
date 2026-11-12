@@ -9,3 +9,8 @@
 - `rule-config.json`：当前 v0 阈值的文档镜像（运行时集中配置在 `core/config.ts`）。
 
 所有示例中的时间和气温均为人为构造。运行 `npm test` 检查算法测试；修改契约后同步更新示例。
+
+## Weather Intelligence Stage 5 examples
+
+- `stage5-forecast-response.json`: rich hourly weather + daily summary example. Internal rain probability is already normalized to 0–1.
+- `stage5-air-quality-response.json`: AQI / PM2.5 / PM10 / NO₂ / O₃ example. Air quality is used for outdoor advice, not clothing warmth.

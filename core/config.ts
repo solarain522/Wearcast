@@ -7,6 +7,10 @@ export const RAIN_PROBABILITY = 0.4;
 export const STRONG_RAIN_MM = 5;
 export const WIND_SPEED_MS = 5.5;
 export const CYCLING_WIND_MS = 3.4;
+export const STRONG_GUST_MS = 8.0;
+export const HIGH_HUMIDITY_PCT = 80;
+export const HUMIDITY_WARM_C = 20;
+export const HIGH_UV_INDEX = 6;
 export const OUTER_CATEGORIES: string[] = ['thinOuter', 'windproofOuter', 'rainShellOuter', 'mediumOuter', 'thickOuter'];
 export const CLOTHES: Garment[] = [
   { categoryId:'shortSleeve', label:'短袖打底', requiredAttributes:[] },
@@ -23,7 +27,8 @@ export const CLOTHES: Garment[] = [
   { categoryId:'closedShoes', label:'包覆式日常鞋', requiredAttributes:[] },
   { categoryId:'rainSuitableShoes', label:'适合雨天的包覆鞋', requiredAttributes:['适雨'] },
   { categoryId:'umbrella', label:'雨伞', requiredAttributes:[] },
-  { categoryId:'cyclingRainGear', label:'骑行雨具', requiredAttributes:['骑行适用'] }
+  { categoryId:'cyclingRainGear', label:'骑行雨具', requiredAttributes:['骑行适用'] },
+  { categoryId:'sunProtection', label:'遮阳帽或防晒用品', requiredAttributes:['防晒'] }
 ];
 export function garment(id: string): Garment {
   for (let i=0;i<CLOTHES.length;i++) { if (CLOTHES[i].categoryId === id) return CLOTHES[i]; }

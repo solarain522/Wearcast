@@ -37,16 +37,26 @@ export function validateSegments(date: string, segments: Segment[]): string[] {
   return errors;
 }
 export function validateWeather(weather: WeatherEnvelope): boolean {
-  if (!weather || weather.timeZone!=='Asia/Shanghai'|| !isISOOffset(weather.fetchedAt)) return false;
+  if (!weather || weather.timeZone!=='Asia/Shanghai'|| !isISOOffset(weather.fetchedAt) || !Array.isArray(weather.hourly) || !weather.hourly.length) return false;
   let last=-Infinity;
   for(let i=0;i<weather.hourly.length;i++) {
-    const h=weather.hourly[i];const t=Date.parse(h.time);
+    const h=weather.hourly[i];if(!h)return false;const t=Date.parse(h.time);
     if(!isISOOffset(h.time)||t<=last) return false;
     last=t;
     if(h.temperatureC!==null && (!Number.isFinite(h.temperatureC)||h.temperatureC< -100||h.temperatureC>70)) return false;
     if(h.windSpeedMs!==null && (!Number.isFinite(h.windSpeedMs)||h.windSpeedMs<0)) return false;
     if(h.precipitationMm!==null && (!Number.isFinite(h.precipitationMm)||h.precipitationMm<0)) return false;
     if(h.precipitationProbability!==null && (!Number.isFinite(h.precipitationProbability)||h.precipitationProbability<0||h.precipitationProbability>1)) return false;
+    if(h.apparentTemperatureC!==undefined&&h.apparentTemperatureC!==null&&(!Number.isFinite(h.apparentTemperatureC)||h.apparentTemperatureC< -120||h.apparentTemperatureC>80)) return false;
+    if(h.relativeHumidityPct!==undefined&&h.relativeHumidityPct!==null&&(!Number.isFinite(h.relativeHumidityPct)||h.relativeHumidityPct<0||h.relativeHumidityPct>100)) return false;
+    if(h.windGustMs!==undefined&&h.windGustMs!==null&&(!Number.isFinite(h.windGustMs)||h.windGustMs<0)) return false;
+    if(h.windDirectionDeg!==undefined&&h.windDirectionDeg!==null&&(!Number.isFinite(h.windDirectionDeg)||h.windDirectionDeg<0||h.windDirectionDeg>360)) return false;
+    if(h.rainMm!==undefined&&h.rainMm!==null&&(!Number.isFinite(h.rainMm)||h.rainMm<0)) return false;
+    if(h.showersMm!==undefined&&h.showersMm!==null&&(!Number.isFinite(h.showersMm)||h.showersMm<0)) return false;
+    if(h.snowfallCm!==undefined&&h.snowfallCm!==null&&(!Number.isFinite(h.snowfallCm)||h.snowfallCm<0)) return false;
+    if(h.cloudCoverPct!==undefined&&h.cloudCoverPct!==null&&(!Number.isFinite(h.cloudCoverPct)||h.cloudCoverPct<0||h.cloudCoverPct>100)) return false;
+    if(h.visibilityM!==undefined&&h.visibilityM!==null&&(!Number.isFinite(h.visibilityM)||h.visibilityM<0)) return false;
+    if(h.uvIndex!==undefined&&h.uvIndex!==null&&(!Number.isFinite(h.uvIndex)||h.uvIndex<0)) return false;
   }
   return true;
 }

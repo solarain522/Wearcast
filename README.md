@@ -1,3 +1,7 @@
+**Stage 5 修复版** · 先阅读 [修复说明、部署步骤与本次测试记录](STAGE5-FIXES.md)。
+
+> **第三阶段地区升级（待设备验收）**：本工程在原 v0.1.0 基础上增加了全国地区目录接口、地区搜索与选择、Location Kit 单次定位入口。地区目录须使用 `npm run build:regions` 生成 `server/regions.json` 后再部署；未生成时保留六城市回退。完整操作和测试限制请阅读 [STAGE3-REGIONS.md](STAGE3-REGIONS.md)。原下方 v0.1.0 说明和测试记录为历史基线。
+
 # Wearcast · 鸿蒙天气与行程驱动穿衣规划应用
 
 **源码草案 v0.1.0（2026-10-29）**。项目正式名称为 **Wearcast**，原规划文档中名称「穿晴」已替换于本工程附带的参考文件。`schemaVersion=1`、`ruleVersion=cq-rules-0.1` 为沿用原数据契约的版本标识。
@@ -90,3 +94,64 @@ curl 'http://localhost:8787/v1/weather?cityId=cn-hangzhou&date=YYYY-MM-DD'
 ## 需求参考
 
 `docs/reference/` 保留本次上传的 13 份文档副本，仅统一产品名称；这些规划文件的“检查通过”只指当时文档自身的一致性，不等于本次代码或真机验证通过。
+
+## 2026-10-30 UI Stage 2 状态补充
+
+当前主线已完成 UI Stage 1（信息架构整理）和 UI Stage 2（Warm Weather Editorial 视觉深化）。最新视觉规范见：
+
+- `docs/UI_STAGE2_VISUAL_SYSTEM.md`
+- `docs/UI_STAGE2_CHANGELOG.md`
+
+当前 main 实际已包含全国三级地区选择/搜索、Location Kit 单次定位、本地衣柜照片、真实衣柜匹配以及 32 项自动化测试。README 前文中若仍存在“有限城市 / 未定位 / ArkUI 未曾构建”等较早阶段描述，以本节和当前源码、测试报告为准。用户提供的原始 main 版本已有 DevEco 成功构建记录；本轮 UI Stage 2 修改后的 ArkTS/HAP 仍需在本机 DevEco 重新 Build 验证。
+
+## 2026-10-30 UI Stage 3 状态补充
+
+在 UI Stage 2 的 Warm Weather Editorial 基础上，当前主线已继续完成 **UI Stage 3：Tactile Motion + Atmospheric Surface**。详细说明见：
+
+- `docs/UI_STAGE3_MOTION_SURFACE.md`
+- `docs/UI_STAGE3_CHANGELOG.md`
+
+本阶段新增主 Tab `Swiper` 动画与左右滑动、Spring 滚动边缘反馈、二级编辑/地区/衣物页面转场，以及 Weather Hero、Today's Look、Timeline、Wardrobe 的多层渐变、柔光、低对比纹理和浅阴影。业务推荐、地区、定位、反馈和衣柜匹配逻辑未修改。
+
+当前自动化业务基线仍为 32 项测试。Stage 3 新增 ArkUI 动效与图形 API 需要在本机 DevEco Studio 对目标 SDK 再执行一次 `CompileArkTS` / `PackageHap`。
+
+## 2026-10-30 UI Stage 4 状态补充
+
+在 Stage 3 动势与材质基础上，当前主线继续完成 **UI Stage 4：Decision First / 产品化收口**。这一阶段优先解决首页决策速度和真实交互一致性：
+
+- 首页四格整套穿搭 + 随身物品 + 下一次增减提醒；
+- 首页降雨概率与推荐引擎统一使用 0～1 的 `RAIN_PROBABILITY`；
+- 持久化失败不再误报“已保存 / 已记录”；
+- 活动时间使用滚轮选择，编辑错误就地显示；
+- 二级编辑状态禁用主 Swiper 横滑，并增加未保存退出保护；
+- 底栏替换为统一语义图标；
+- 衣柜统一封面裁切和失败占位；
+- DAY RHYTHM 按真实活动时间绘制；
+- “我的”新增穿搭历史与体感回看。
+
+详细说明见：
+
+- `docs/UI_STAGE4_PRODUCT_POLISH.md`
+- `docs/UI_STAGE4_CHANGELOG.md`
+
+当前自动化回归为 **35 / 35**，`npm run check:sync` 通过。本轮 ArkUI 修改仍需在本机 DevEco Studio 重新执行 HAP 构建验证。
+
+## 2026-10-30 Weather Intelligence Stage 5 状态补充
+
+当前主线在 UI Stage 4 基础上新增 **Weather Intelligence**：
+
+- Open-Meteo 丰富逐小时字段：体感、湿度、露点、阵风、风向、雨/阵雨/雪、天气代码、云量、能见度、UV、昼夜；
+- Daily 7 天摘要：高低温/体感、降雨概率、累计降水/降雪、最大风/阵风、UV、日出日落；
+- 新增 `/v1/forecast` 与 `/v1/air-quality`；
+- 新增 App 内天气看板：当天细节、逐小时、未来 7 天、空气质量和天气驱动的穿衣趋势；
+- 推荐优先使用体感温度决定“穿多少”，风/阵风、湿度、雨雪、UV 决定“穿什么属性”，避免重复计算；
+- 首页 Weather Hero 增加降雨、湿度、阵风和 UV 四个关键指标。
+
+详细设计见：
+
+- `docs/STAGE5_WEATHER_INTELLIGENCE.md`
+- `docs/STAGE5_CHANGELOG.md`
+
+当前自动化回归：**46 / 46 passed**，`npm run check:sync` 与 `npm run build:core` 均通过。
+
+注意：Stage 5 新增后端接口需要把当前 `server/` 重新部署到 `wearcast-weather.onrender.com`。只更新客户端但不更新线上服务时，丰富字段和空气质量不会完整可用。当前环境无 DevEco Studio/HarmonyOS SDK，Stage 5 ArkTS/HAP 仍需在开发机重新构建验证。
