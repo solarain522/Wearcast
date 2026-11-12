@@ -1,0 +1,235 @@
+{
+  "base": "https://wearcast-weather.onrender.com",
+  "checkedAt": "2026-10-31T10:43:27.418Z",
+  "results": [
+    {
+      "key": "health",
+      "path": "/health",
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "schemaVersion": 1
+      }
+    },
+    {
+      "key": "weather",
+      "path": "/v1/weather?cityId=cn-xian&date=2026-10-31",
+      "status": 200,
+      "body": {
+        "schemaVersion": 1,
+        "requestId": "req-3c6b9fe0-1c97-4c06-bb16-36fe632e2e5c",
+        "weather": {
+          "cityId": "cn-xian",
+          "timeZone": "Asia/Shanghai",
+          "source": "Open-Meteo (CC BY 4.0)",
+          "sourceMode": "live",
+          "issuedAt": null,
+          "fetchedAt": "2026-10-31T10:43:06.051Z",
+          "coverageStart": "2026-10-31T00:00:00+08:00",
+          "coverageEnd": "2026-10-31T16:00:00.000Z",
+          "hourly": [
+            {
+              "time": "2026-10-31T00:00:00+08:00",
+              "temperatureC": 9.6,
+              "windSpeedMs": 0.25,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T01:00:00+08:00",
+              "temperatureC": 8.9,
+              "windSpeedMs": 0.05,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T02:00:00+08:00",
+              "temperatureC": 9.4,
+              "windSpeedMs": 0.2,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T03:00:00+08:00",
+              "temperatureC": 8.6,
+              "windSpeedMs": 0.5,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T04:00:00+08:00",
+              "temperatureC": 7.9,
+              "windSpeedMs": 0.74,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T05:00:00+08:00",
+              "temperatureC": 7.4,
+              "windSpeedMs": 1.15,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T06:00:00+08:00",
+              "temperatureC": 7.2,
+              "windSpeedMs": 0.51,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T07:00:00+08:00",
+              "temperatureC": 7.9,
+              "windSpeedMs": 0.35,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T08:00:00+08:00",
+              "temperatureC": 9.2,
+              "windSpeedMs": 1.59,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T09:00:00+08:00",
+              "temperatureC": 11,
+              "windSpeedMs": 0.28,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T10:00:00+08:00",
+              "temperatureC": 12.6,
+              "windSpeedMs": 1.47,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T11:00:00+08:00",
+              "temperatureC": 14.3,
+              "windSpeedMs": 1.87,
+              "precipitationProbability": 0,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T12:00:00+08:00",
+              "temperatureC": 15.3,
+              "windSpeedMs": 1.13,
+              "precipitationProbability": 0.03,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T13:00:00+08:00",
+              "temperatureC": 15.2,
+              "windSpeedMs": 1.44,
+              "precipitationProbability": 0.07,
+              "precipitationMm": 0
+            },
+            {
+              "time": "2026-10-31T14:00:00+08:00",
+              "temperatureC": 14.6,
+              "windSpeedMs": 2.07,
+              "precipitationProbability": 0.14,
+              "precipitationMm": 0.1
+            },
+            {
+              "time": "2026-10-31T15:00:00+08:00",
+              "temperatureC": 13.5,
+              "windSpeedMs": 2.01,
+              "precipitationProbability": 0.25,
+              "precipitationMm": 0.2
+            },
+            {
+              "time": "2026-10-31T16:00:00+08:00",
+              "temperatureC": 13,
+              "windSpeedMs": 2.25,
+              "precipitationProbability": 0.39,
+              "precipitationMm": 0.1
+            },
+            {
+              "time": "2026-10-31T17:00:00+08:00",
+              "temperatureC": 12.3,
+              "windSpeedMs": 2.47,
+              "precipitationProbability": 0.53,
+              "precipitationMm": 0.4
+            },
+            {
+              "time": "2026-10-31T18:00:00+08:00",
+              "temperatureC": 11.9,
+              "windSpeedMs": 2.36,
+              "precipitationProbability": 0.67,
+              "precipitationMm": 0.1
+            },
+            {
+              "time": "2026-10-31T19:00:00+08:00",
+              "temperatureC": 11.8,
+              "windSpeedMs": 3.17,
+              "precipitationProbability": 0.81,
+              "precipitationMm": 0.2
+            },
+            {
+              "time": "2026-10-31T20:00:00+08:00",
+              "temperatureC": 11.9,
+              "windSpeedMs": 3.45,
+              "precipitationProbability": 0.9,
+              "precipitationMm": 0.3
+            },
+            {
+              "time": "2026-10-31T21:00:00+08:00",
+              "temperatureC": 12.2,
+              "windSpeedMs": 3.94,
+              "precipitationProbability": 0.91,
+              "precipitationMm": 0.4
+            },
+            {
+              "time": "2026-10-31T22:00:00+08:00",
+              "temperatureC": 12.4,
+              "windSpeedMs": 4.11,
+              "precipitationProbability": 0.86,
+              "precipitationMm": 0.5
+            },
+            {
+              "time": "2026-10-31T23:00:00+08:00",
+              "temperatureC": 12.8,
+              "windSpeedMs": 4.49,
+              "precipitationProbability": 0.8,
+              "precipitationMm": null
+            }
+          ],
+          "missingFields": [
+            "precipitationMm"
+          ]
+        }
+      }
+    },
+    {
+      "key": "forecast",
+      "path": "/v1/forecast?cityId=cn-xian",
+      "status": 400,
+      "body": {
+        "schemaVersion": 1,
+        "requestId": "req-96ece3b1-ab8d-42e4-b9fd-cfa1d5ccb79a",
+        "error": {
+          "code": "INVALID_ARGUMENT",
+          "message": "未知接口",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "key": "airQuality",
+      "path": "/v1/air-quality?cityId=cn-xian",
+      "status": 400,
+      "body": {
+        "schemaVersion": 1,
+        "requestId": "req-359444f1-5709-4114-a410-cdf9da6904a9",
+        "error": {
+          "code": "INVALID_ARGUMENT",
+          "message": "未知接口",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}

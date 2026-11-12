@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "requestId": "req-stage5-aq-example",
+  "airQuality": {
+    "cityId": "330108",
+    "timeZone": "Asia/Shanghai",
+    "source": "Open-Meteo Air Quality · CAMS ENSEMBLE",
+    "sourceMode": "live",
+    "fetchedAt": "2026-10-30T08:00:00Z",
+    "hourly": [
+      {
+        "time": "2026-10-30T08:00:00+08:00",
+        "usAqi": 48,
+        "pm25": 12,
+        "pm10": 26,
+        "nitrogenDioxide": 18,
+        "ozone": 54
+      }
+    ]
+  }
+}

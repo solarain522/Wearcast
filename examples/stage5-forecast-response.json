@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "requestId": "req-stage5-example",
+  "forecast": {
+    "cityId": "330108",
+    "timeZone": "Asia/Shanghai",
+    "source": "Open-Meteo (CC BY 4.0)",
+    "sourceMode": "live",
+    "issuedAt": null,
+    "fetchedAt": "2026-10-30T08:00:00Z",
+    "coverageStart": "2026-10-30T00:00:00+08:00",
+    "coverageEnd": "2026-11-06T00:00:00+08:00",
+    "hourly": [
+      {
+        "time": "2026-10-30T08:00:00+08:00",
+        "temperatureC": 16,
+        "windSpeedMs": 3,
+        "precipitationProbability": 0.8,
+        "precipitationMm": 0.4,
+        "apparentTemperatureC": 14,
+        "relativeHumidityPct": 88,
+        "dewPointC": 13,
+        "windGustMs": 7,
+        "windDirectionDeg": 90,
+        "rainMm": 0.4,
+        "showersMm": 0,
+        "snowfallCm": 0,
+        "weatherCode": 61,
+        "cloudCoverPct": 90,
+        "visibilityM": 9000,
+        "uvIndex": 1,
+        "isDay": true
+      }
+    ],
+    "daily": [
+      {
+        "date": "2026-10-30",
+        "weatherCode": 61,
+        "temperatureMaxC": 22,
+        "temperatureMinC": 13,
+        "apparentMaxC": 21,
+        "apparentMinC": 11,
+        "precipitationProbabilityMax": 0.8,
+        "precipitationSumMm": 4.2,
+        "rainSumMm": 4.2,
+        "snowfallSumCm": 0,
+        "windSpeedMaxMs": 5.4,
+        "windGustMaxMs": 9.2,
+        "uvIndexMax": 6.5,
+        "sunshineDurationSec": 21600,
+        "sunrise": "2026-10-30T06:18:00+08:00",
+        "sunset": "2026-10-30T17:42:00+08:00"
+      }
+    ],
+    "missingFields": []
+  }
+}
