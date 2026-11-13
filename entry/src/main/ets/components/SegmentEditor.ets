@@ -17,6 +17,10 @@ export struct SegmentEditor {
   @Prop isNew: boolean = false;
   @Prop errorMessage: string = '';
   @State private pickerTarget: string = '';
+  // The wheel edits a local draft. Parent state is updated only on '完成',
+  // avoiding @Prop feedback delays while TextPicker is still spinning.
+  @State private pickerDraft: string = '08:00';
+  @Prop timeZoneHint: string = '';
   onFieldChange: (field: string, value: string) => void = (_field: string, _value: string) => {};
   onSave: () => void = () => {};
   onCancel: () => void = () => {};
@@ -29,13 +33,11 @@ export struct SegmentEditor {
   }
   private hourIndex(value:string):number {const x=Number(value.slice(0,2));return Number.isFinite(x)&&x>=0&&x<24?x:0;}
   private minuteIndex(value:string):number {const x=Number(value.slice(3,5));return Number.isFinite(x)&&x>=0&&x<60?x:0;}
-  private setHour(field:string,value:string):void {
-    const current=field==='start'?this.editing.startHHmm:this.editing.endHHmm;
-    this.onFieldChange(field,value+':'+current.slice(3,5));
+  private setHour(value:string):void {
+    this.pickerDraft=value+':'+this.pickerDraft.slice(3,5);
   }
-  private setMinute(field:string,value:string):void {
-    const current=field==='start'?this.editing.startHHmm:this.editing.endHHmm;
-    this.onFieldChange(field,current.slice(0,2)+':'+value);
+  private setMinute(value:string):void {
+    this.pickerDraft=this.pickerDraft.slice(0,2)+':'+value;
   }
   private nameError():string {
     return this.errorMessage.includes('缺少名称') ? this.errorMessage : '';
@@ -58,32 +60,40 @@ export struct SegmentEditor {
   private timeField(label:string,field:string,value:string) {
     Column({space:6}) {
       Text(label).fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
-      Button(value)
+      Button(this.pickerTarget===field?this.pickerDraft:value)
         .height(48).fontSize(18).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_PRIMARY_DARK)
         .backgroundColor(this.pickerTarget===field?UI_COLOR_PRIMARY_SOFT:'#F6F8F6')
         .border({width:1,color:this.pickerTarget===field?UI_COLOR_PRIMARY:'#E2E7E3'})
         .borderRadius(UI_CONTROL_RADIUS).width('100%')
-        .onClick(()=>{this.pickerTarget=this.pickerTarget===field?'':field;})
+        .onClick(()=>{
+          if(this.pickerTarget===field) {this.pickerTarget='';return;}
+          this.pickerDraft=value;
+          this.pickerTarget=field;
+        })
     }.layoutWeight(1).alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  private timePicker(field:string,value:string) {
+  private timePicker(field:string) {
     Column({space:8}) {
       Text(field==='start'?'选择开始时间':'选择结束时间').fontSize(UI_FONT_AUX).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT).width('100%')
       Row({space:6}) {
-        TextPicker({range:this.hours(),selected:this.hourIndex(value)})
+        TextPicker({range:this.hours(),selected:this.hourIndex(this.pickerDraft)})
           .layoutWeight(1).height(138).canLoop(true).gradientHeight(28)
           .selectedTextStyle({color:UI_COLOR_PRIMARY_DARK,font:{size:21,weight:FontWeight.Medium}})
-          .onChange((v:string|string[],_index:number|number[])=>{if(typeof v==='string')this.setHour(field,v);})
+          .onChange((v:string|string[],_index:number|number[])=>{if(typeof v==='string')this.setHour(v);})
         Text(':').fontSize(22).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT_SECONDARY)
-        TextPicker({range:this.minutes(),selected:this.minuteIndex(value)})
+        TextPicker({range:this.minutes(),selected:this.minuteIndex(this.pickerDraft)})
           .layoutWeight(1).height(138).canLoop(true).gradientHeight(28)
           .selectedTextStyle({color:UI_COLOR_PRIMARY_DARK,font:{size:21,weight:FontWeight.Medium}})
-          .onChange((v:string|string[],_index:number|number[])=>{if(typeof v==='string')this.setMinute(field,v);})
+          .onChange((v:string|string[],_index:number|number[])=>{if(typeof v==='string')this.setMinute(v);})
       }.width('100%').alignItems(VerticalAlign.Center)
       Button('完成').height(38).fontSize(UI_FONT_CAPTION).backgroundColor(UI_COLOR_PRIMARY_SOFT).fontColor(UI_COLOR_PRIMARY_DARK)
-        .borderRadius(UI_CONTROL_RADIUS).width('100%').onClick(()=>{this.pickerTarget='';})
+        .borderRadius(UI_CONTROL_RADIUS).width('100%').onClick(()=>{
+          const chosen:string=this.pickerDraft;
+          this.pickerTarget='';
+          this.onFieldChange(field,chosen);
+        })
     }.padding(12).backgroundColor('#F7F9F6').borderRadius(UI_CONTROL_RADIUS).width('100%')
       .transition(TransitionEffect.OPACITY.animation({duration:180}).combine(TransitionEffect.translate({y:6})))
   }
@@ -106,12 +116,15 @@ export struct SegmentEditor {
         if(this.nameError()!=='') {
           Text(this.nameError()).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_DANGER).width('100%')
         }
+        if(this.timeZoneHint!=='') {
+          Text(this.timeZoneHint).fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        }
         Row({ space: 10 }) {
           this.timeField('开始时间','start',this.editing.startHHmm)
           this.timeField('结束时间','end',this.editing.endHHmm)
         }.width('100%')
-        if(this.pickerTarget==='start') { this.timePicker('start',this.editing.startHHmm) }
-        if(this.pickerTarget==='end') { this.timePicker('end',this.editing.endHHmm) }
+        if(this.pickerTarget==='start') { this.timePicker('start') }
+        if(this.pickerTarget==='end') { this.timePicker('end') }
         if(this.timeError()!=='') {
           Text(this.timeError()).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_DANGER).width('100%')
             .padding({left:11,right:11,top:9,bottom:9}).backgroundColor(UI_COLOR_DANGER_BG).borderRadius(UI_CONTROL_RADIUS)

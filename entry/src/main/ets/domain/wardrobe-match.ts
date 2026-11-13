@@ -12,6 +12,7 @@ export interface WardrobeClothing {
   rainproof?: boolean;
   rainReady?: boolean;
   smartCasual?: boolean;
+  status?: 'ready' | 'unavailable';
 }
 
 export interface WardrobeMatchSlot {
@@ -26,7 +27,7 @@ export interface WardrobeMatchSlot {
 function eligible(item: WardrobeClothing, garment: Garment, role: string): boolean {
   const category = role === 'base' ? 'top' : role === 'outer' ? 'outer' :
     role === 'bottoms' ? 'bottom' : 'shoes';
-  if (item.category !== category) return false;
+  if (item.status === 'unavailable' || item.category !== category) return false;
   const id = garment.categoryId;
   if (id === 'shortSleeve' || id === 'lightTrousers' || id === 'thinOuter') {
     if (item.warmth !== '薄款') return false;

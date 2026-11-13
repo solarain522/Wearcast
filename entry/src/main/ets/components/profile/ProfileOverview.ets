@@ -146,15 +146,15 @@ export struct ProfileOverview {
           SectionHeader({title:'数据与隐私'})
           Text('天气数据来源：Open-Meteo（CC BY 4.0）；发布或商用前仍需核实许可要求。')
             .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
-          Text('个人资料、行程、反馈、衣物记录和衣物照片保存在设备本地；网络仅查询所选地区天气。Wearcast 不主动上传衣物照片或定位坐标。')
+          Text('个人资料、行程、穿着反馈和衣柜照片默认保存在本机。天气查询及主动定位会使用对应网络或系统服务；只有你主动选择“AI 识别”并确认上传时，所选衣物照片才会发往天气服务端及第三方视觉模型处理。识别结果需你确认后才写入衣柜。')
             .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
         }.padding(UI_CARD_PADDING).borderRadius(UI_MAIN_RADIUS).width('100%')
           .linearGradient({angle:14,colors:[[UI_COLOR_CARD,0.0],['#FAFBF7',1.0]]})
           .border({width:1,color:UI_COLOR_BORDER})
 
         Column({space:10}) {
-          SectionHeader({title:'开发与演示'})
-          Text(this.mode==='live'?'当前使用真实天气服务。':'当前正在使用人工构造的演示天气。')
+          SectionHeader({title:'天气数据模式'})
+          Text(this.mode==='live'?'当前显示在线天气数据。':'当前为模拟天气，仅用于功能体验，不可作为真实穿搭依据。')
             .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           Button(this.mode==='live'?'进入演示模式':'退出演示，返回实况')
             .height(44).backgroundColor(this.mode==='live'?'#786A5D':UI_COLOR_PRIMARY).borderRadius(UI_CONTROL_RADIUS).width('100%')

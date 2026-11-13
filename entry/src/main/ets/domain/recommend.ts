@@ -197,7 +197,7 @@ export function recommend(req:RecommendRequest):Recommendation {
     warn(warnings,'GENERAL_REFERENCE','未设置实际行程；按剩余天气提供一般参考，未考虑室内温度、活动量与实际暴露');
   }
   if(effective.length===0) {
-    warn(warnings,'NO_REMAINING_SEGMENTS','今天已没有待规划的活动，可以查看原方案或添加安排');
+    warn(warnings,'NO_REMAINING_SEGMENTS','按北京时间，今天的安排已经结束。请添加尚未结束的活动，或查看此前的推荐方案');
     return empty(req,'unavailable','unavailable',warnings,conflicts);
   }
   const minStart=Math.min(...effective.map(s=>Math.max(now,Date.parse(s.start))));

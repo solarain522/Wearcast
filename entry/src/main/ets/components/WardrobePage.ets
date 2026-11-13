@@ -6,8 +6,14 @@ import {
   wardrobeCategoryLabel, wardrobePhotoUri
 } from '../data/WardrobeStore';
 import { ChoiceChip } from './common/ChoiceChip';
+import { GarmentCompareCard } from './GarmentCompareCard';
+import { GarmentVisionClient, GarmentVisionSuggestion } from '../data/GarmentVisionClient';
+import { GarmentComparison } from '../domain/layered-types';
 import { PageHeader } from './common/PageHeader';
 import { SectionHeader } from './common/SectionHeader';
+import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel } from '../domain/garment-catalog';
+import { WARDROBE_ROLE_CHOICES, WardrobeRoleChoice, prepareWardrobeForV2 } from '../domain/wardrobe-v2';
+import { LayerRole } from '../domain/layered-types';
 import {
   UI_COLOR_PRIMARY, UI_COLOR_PRIMARY_DARK, UI_COLOR_PRIMARY_SOFT, UI_COLOR_PRIMARY_WASH, UI_COLOR_TEXT, UI_COLOR_TEXT_SECONDARY,
   UI_COLOR_CARD, UI_COLOR_BORDER, UI_COLOR_WARDROBE_SURFACE, UI_COLOR_DANGER, UI_COLOR_DANGER_BG,
@@ -17,8 +23,13 @@ import {
 
 @Component
 export struct WardrobePage {
-  @Prop mode: string = 'live';
+  @Prop @Watch('reloadForMode') mode: string = 'live';
+  @Prop comparisonCount: number = 0;
+  onComparisonRecord: (c: GarmentComparison) => void = (_c: GarmentComparison) => {};
+  onComparisonUndo: () => void = () => {};
+  onItemsChanged: (items: WardrobeItem[]) => void = (_items: WardrobeItem[]) => {};
   private store: WardrobeStore | null = null;
+  private loadSequence: number = 0;
   @State private items: WardrobeItem[] = [];
   @State private filter: string = 'all';
   @State private editorOpen: boolean = false;
@@ -32,20 +43,41 @@ export struct WardrobePage {
   @State private draftRainproof: boolean = false;
   @State private draftRainReady: boolean = false;
   @State private draftSmartCasual: boolean = false;
+  @State private draftSubtypeId: string = '';
+  @State private draftLiningId: string = 'none';
+  @State private draftRoleId: string = '';
+  @State private draftStatus: string = 'ready';
+  @State private showV2Advanced: boolean = false;
+  @State private draftWarmthUnits: string = '';
+  @State private draftBulk: string = '';
+  @State private draftCarryUnits: string = '';
+  @State private draftMaxInnerBulk: string = '';
+  @State private draftBreathability: string = '';
+  @State private draftArmCoverage: string = '';
+  @State private draftLegCoverage: string = '';
+  @State private draftFootCoverage: string = '';
   @State private draftPhotoPath: string = '';
   @State private pickedPhotoUri: string = '';
+  @State private visionBusy: boolean = false;
+  @State private visionSuggestion: GarmentVisionSuggestion | null = null;
   @State private busy: boolean = false;
   @State private deleteConfirm: boolean = false;
   @State private message: string = '';
 
+  private reloadForMode(): void { this.loadItems(); }
   aboutToAppear(): void {
     this.store = new WardrobeStore(this.getUIContext().getHostContext() as common.UIAbilityContext);
     this.loadItems();
   }
   private async loadItems(): Promise<void> {
     if (!this.store) return;
+    const ticket = ++this.loadSequence;
+    const mode = this.mode;
     try {
-      this.items = await this.store.load(this.mode);
+      const loaded = await this.store.load(mode);
+      if (ticket !== this.loadSequence || mode !== this.mode) return;
+      this.items = loaded;
+      this.onItemsChanged(loaded);
     } catch (_e) {
       this.message = '衣柜读取失败，请重新打开页面';
     }
@@ -65,11 +97,71 @@ export struct WardrobePage {
     this.message = message;
     setTimeout(() => { if (this.message === message) this.message = ''; }, 1800);
   }
+  private setDraftCategory(category: string): void {
+    if (this.draftCategory === category) return;
+    this.draftCategory = category;
+    // A subtype/role from a different category must not be silently reused.
+    this.draftSubtypeId = '';
+    this.draftLiningId = 'none';
+    this.draftRoleId = '';
+    this.draftWarmthUnits = '';
+    this.draftBulk = '';
+    this.draftCarryUnits = '';
+    this.draftMaxInnerBulk = '';
+    this.draftBreathability = '';
+    this.draftWindproof = false;
+    this.draftRainproof = false;
+    this.draftRainReady = false;
+    this.draftSmartCasual = false;
+    this.draftArmCoverage = '';
+    this.draftLegCoverage = '';
+    this.draftFootCoverage = '';
+  }
+  private draftNumber(value: string): number | undefined {
+    return value.trim() === '' ? undefined : Number(value.trim());
+  }
+  private numericValid(value: string, maximum: number): boolean {
+    if (value.trim() === '') return true;
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= maximum;
+  }
+  private advancedValid(): boolean {
+    if (!this.numericValid(this.draftWarmthUnits, 12) || !this.numericValid(this.draftBulk, 12) ||
+      !this.numericValid(this.draftCarryUnits, 20) || !this.numericValid(this.draftMaxInnerBulk, 20) ||
+      !this.numericValid(this.draftBreathability, 1) || !this.numericValid(this.draftArmCoverage, 1) ||
+      !this.numericValid(this.draftLegCoverage, 1) || !this.numericValid(this.draftFootCoverage, 1)) {
+      this.message = '高级参数超出范围：保暖和体积 0–12，携带及容纳 0–20，透气和覆盖 0–1';
+      return false;
+    }
+    return true;
+  }
+  private displayNumber(value: number | undefined): string {
+    return value === undefined ? '' : String(value);
+  }
+  private v2ReadinessText(): string {
+    const report = prepareWardrobeForV2(this.items);
+    if (report.canPlan) return '衣柜已具备完整搭配所需种类 · '+report.readyCount+' 件可用衣物';
+    const missing = report.missingZones.map((z: string) => z === 'upper' ? '上装' : z === 'lower' ? '下装' : '鞋履');
+    return '想获得完整搭配，还需添加可用的'+missing.join('、')+'；目前仍可查看局部建议';
+  }
   private resetEditor(): void {
     this.editingId = '';
     this.draftName = '';
     this.draftCategory = 'top';
     this.draftWarmth = '适中';
+    this.draftSubtypeId = '';
+    this.draftLiningId = 'none';
+    this.draftRoleId = '';
+    this.draftStatus = 'ready';
+    this.showV2Advanced = false;
+    this.draftWarmthUnits = '';
+    this.draftBulk = '';
+    this.draftCarryUnits = '';
+    this.draftMaxInnerBulk = '';
+    this.draftBreathability = '';
+    this.draftArmCoverage = '';
+    this.draftLegCoverage = '';
+    this.draftFootCoverage = '';
     this.draftColor = '';
     this.draftNote = '';
     this.draftWindproof = false;
@@ -78,6 +170,7 @@ export struct WardrobePage {
     this.draftSmartCasual = false;
     this.draftPhotoPath = '';
     this.pickedPhotoUri = '';
+    this.visionSuggestion = null;
     this.deleteConfirm = false;
     this.message = '';
   }
@@ -91,6 +184,18 @@ export struct WardrobePage {
     this.draftName = item.name;
     this.draftCategory = item.category;
     this.draftWarmth = item.warmth;
+    this.draftSubtypeId = item.subtypeId || '';
+    this.draftLiningId = item.liningId || 'none';
+    this.draftRoleId = item.layerRole || '';
+    this.draftStatus = item.status === 'unavailable' ? 'unavailable' : 'ready';
+    this.draftWarmthUnits = this.displayNumber(item.warmthUnits);
+    this.draftBulk = this.displayNumber(item.bulk);
+    this.draftCarryUnits = this.displayNumber(item.carryUnits);
+    this.draftMaxInnerBulk = this.displayNumber(item.maxInnerBulk);
+    this.draftBreathability = this.displayNumber(item.breathability);
+    this.draftArmCoverage = this.displayNumber(item.armCoverage);
+    this.draftLegCoverage = this.displayNumber(item.legCoverage);
+    this.draftFootCoverage = this.displayNumber(item.footCoverage);
     this.draftColor = item.color;
     this.draftNote = item.note;
     this.draftWindproof = item.windproof === true;
@@ -109,17 +214,50 @@ export struct WardrobePage {
       const result = await picker.select(options);
       if (result.photoUris.length > 0) {
         this.pickedPhotoUri = result.photoUris[0];
+        this.visionSuggestion = null;
         this.message = '';
       }
     } catch (_e) {
       this.message = '相册打开失败；请检查模拟器是否安装图库或在真机上尝试';
     }
   }
+  private async recognizePhoto(): Promise<void> {
+    const photo = this.pickedPhotoUri || this.draftPhotoPath;
+    if (!photo || this.visionBusy) { this.message = '请先选择衣物照片'; return; }
+    this.visionBusy = true;
+    this.visionSuggestion = null;
+    try {
+      // Photos are transmitted ONLY following this explicit button click.
+      const client = new GarmentVisionClient();
+      const result = await client.recognize(photo);
+      this.visionSuggestion = result;
+      this.message = '识别完成。请核对结果，点击采纳后还需手动保存衣物';
+    } catch (e) {
+      this.message = e instanceof Error ? e.message : 'AI 识别失败，请手动填写';
+    } finally { this.visionBusy = false; }
+  }
+  private acceptVision(): void {
+    if (this.visionSuggestion === null) return;
+    const result = this.visionSuggestion;
+    if (result.category !== this.draftCategory) this.setDraftCategory(result.category);
+    this.draftName = result.name;
+    this.draftColor = result.color;
+    this.draftWarmth = WARDROBE_WARMTH.includes(result.warmth) ? result.warmth : '适中';
+    if (result.subtypeId && GARMENT_SUBTYPES.some((item:GarmentSubtype) =>
+      item.id === result.subtypeId && item.category === result.category)) {
+      this.draftSubtypeId = result.subtypeId;
+    }
+    if (!this.draftNote.trim() && result.note) this.draftNote = result.note;
+    // Never infer windproof / rainproof / shoe rain readiness from a photo.
+    this.visionSuggestion = null;
+    this.message = 'AI 信息已填入表单，请核对后手动保存';
+  }
   private async saveItem(): Promise<void> {
     if (this.busy || !this.store) return;
     const name = this.draftName.trim();
     if (name.length === 0) { this.message = '请先填写衣物名称'; return; }
     if (name.length > 60) { this.message = '名称请控制在 60 字以内'; return; }
+    if (!this.advancedValid()) return;
     this.busy = true;
     let newPhotoPath: string = '';
     try {
@@ -133,10 +271,21 @@ export struct WardrobePage {
         photoPath = newPhotoPath;
       }
       const item: WardrobeItem = {
+        // ArkTS does not support object spreads; supported fields are listed explicitly.
         id: id, name: name, category: this.draftCategory, warmth: this.draftWarmth,
         color: this.draftColor.trim(), note: this.draftNote.trim(), photoPath: photoPath,
         windproof: this.draftWindproof, rainproof: this.draftRainproof, rainReady: this.draftRainReady,
         smartCasual: this.draftSmartCasual,
+        subtypeId: this.draftSubtypeId || undefined,
+        liningId: this.draftCategory === 'shoes' || this.draftCategory === 'accessory' ? undefined : this.draftLiningId,
+        layerRole: this.draftRoleId === '' ? undefined : this.draftRoleId as LayerRole,
+        status: this.draftStatus === 'unavailable' ? 'unavailable' : 'ready',
+        warmthUnits: this.draftNumber(this.draftWarmthUnits), bulk: this.draftNumber(this.draftBulk),
+        carryUnits: this.draftNumber(this.draftCarryUnits), maxInnerBulk: this.draftNumber(this.draftMaxInnerBulk),
+        breathability: this.draftNumber(this.draftBreathability),
+        armCoverage: this.draftNumber(this.draftArmCoverage),
+        legCoverage: this.draftNumber(this.draftLegCoverage),
+        footCoverage: this.draftNumber(this.draftFootCoverage),
         createdAt: original ? original.createdAt : now
       };
       const next = this.editingId ?
@@ -144,6 +293,7 @@ export struct WardrobePage {
         [item].concat(this.items);
       await this.store.save(this.mode, next);
       this.items = next;
+      this.onItemsChanged(next);
       if (original && original.photoPath && newPhotoPath && original.photoPath !== newPhotoPath) {
         this.store.deletePhoto(original.photoPath);
       }
@@ -164,6 +314,7 @@ export struct WardrobePage {
       const next = this.items.filter((item: WardrobeItem) => item.id !== this.editingId);
       await this.store.save(this.mode, next);
       this.items = next;
+      this.onItemsChanged(next);
       if (removed) this.store.deletePhoto(removed.photoPath);
       this.animateLocal(()=>{this.editorOpen = false;});
       this.deleteConfirm = false;
@@ -181,7 +332,7 @@ export struct WardrobePage {
       Stack({alignContent:Alignment.Center}) {
         Column({ space: 5 }) {
           Text(wardrobeCategoryLabel(item.category).slice(0,1)).fontSize(22).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_PRIMARY)
-          Text('图片不可用时显示类别').fontSize(9).fontColor(UI_COLOR_TEXT_SECONDARY)
+          Text('暂无照片').fontSize(12).fontColor(UI_COLOR_TEXT_SECONDARY)
         }.justifyContent(FlexAlign.Center).width('100%').height(174).backgroundColor(UI_COLOR_WARDROBE_SURFACE)
         if (item.photoPath) {
           Image(wardrobePhotoUri(item.photoPath)).objectFit(ImageFit.Cover).width('100%').height(174)
@@ -189,9 +340,9 @@ export struct WardrobePage {
       }.width('100%').height(174).borderRadius(16).clip(true)
       Column({space:5}) {
         Text(wardrobeCategoryLabel(item.category))
-          .fontSize(9).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_PRIMARY).width('100%')
+          .fontSize(12).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_PRIMARY).width('100%')
         Text(item.name).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
-        Text(item.warmth + (item.color ? ' · ' + item.color : ''))
+        Text(item.warmth + (item.subtypeId ? ' · ' + garmentSubtypeLabel(item.subtypeId, item.category) : '') + (item.color ? ' · ' + item.color : '') + (item.status === 'unavailable' ? ' · 暂不可用' : ''))
           .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).maxLines(2).width('100%')
       }.alignItems(HorizontalAlign.Start).width('100%')
     }.width('100%').padding(10).borderRadius(UI_MAIN_RADIUS)
@@ -206,7 +357,7 @@ export struct WardrobePage {
     Column({ space: 16 }) {
       PageHeader({
         title: this.editingId ? '编辑衣物' : '添加衣物',
-        subtitle: '照片和衣物信息仅保存在本设备',
+        subtitle: '照片默认保存在本机，AI 识别需主动上传',
         eyebrow: 'WARDROBE ITEM',
         actionLabel: '返回',
         onAction: () => { this.animateLocal(()=>{this.editorOpen = false;}); this.message = ''; }
@@ -226,6 +377,31 @@ export struct WardrobePage {
         }.height(220).width('100%').borderRadius(18).clip(true)
         Button('从相册选择照片').height(44).backgroundColor(UI_COLOR_PRIMARY_SOFT).fontColor(UI_COLOR_PRIMARY_DARK)
           .borderRadius(UI_CONTROL_RADIUS).width('100%').onClick(() => this.choosePhoto())
+        Text('AI 识别为自愿使用：只有点击下方按钮才会把这张照片发往你的服务器及第三方视觉模型。')
+          .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        Button(this.visionBusy ? '正在识别照片…' : 'AI 识别这件衣物（可选）')
+          .enabled(!this.visionBusy && (this.pickedPhotoUri !== '' || this.draftPhotoPath !== ''))
+          .opacity(!this.visionBusy && (this.pickedPhotoUri !== '' || this.draftPhotoPath !== '') ? 1 : 0.45)
+          .height(42).fontSize(UI_FONT_AUX).backgroundColor('#E7EFE9').fontColor(UI_COLOR_PRIMARY_DARK)
+          .borderRadius(UI_CONTROL_RADIUS).width('100%').onClick(() => this.recognizePhoto())
+        if (this.visionSuggestion !== null) {
+          Column({space:8}) {
+            Text('识别预览 · 尚未保存').fontSize(UI_FONT_AUX).fontWeight(FontWeight.Bold)
+              .fontColor(UI_COLOR_PRIMARY_DARK).width('100%')
+            Text(this.visionSuggestion.name + ' · ' + wardrobeCategoryLabel(this.visionSuggestion.category) +
+              ' · ' + this.visionSuggestion.warmth + (this.visionSuggestion.color ? ' · ' + this.visionSuggestion.color : ''))
+              .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT).width('100%')
+            Text('类别、厚度和颜色可能识别不准；防雨、防风等参数必须自行确认。')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+            Row({space:10}) {
+              Button('采纳到表单').layoutWeight(1).height(40).backgroundColor(UI_COLOR_PRIMARY)
+                .borderRadius(12).onClick(() => this.acceptVision())
+              Button('不采用').layoutWeight(1).height(40).backgroundColor('#F0F2EE')
+                .fontColor(UI_COLOR_PRIMARY_DARK).borderRadius(12)
+                .onClick(() => this.visionSuggestion = null)
+            }.width('100%')
+          }.padding(12).backgroundColor('#F5F8F4').borderRadius(14).width('100%')
+        }
       }.padding(UI_CARD_PADDING).backgroundColor(UI_COLOR_CARD).borderRadius(UI_MAIN_RADIUS).width('100%')
 
       Column({ space: 10 }) {
@@ -236,7 +412,7 @@ export struct WardrobePage {
         Text('分类').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(WARDROBE_CATEGORIES.filter((c: WardrobeCategory) => c.id !== 'all'), (category: WardrobeCategory) => {
-            ChoiceChip({ label: category.label, selected: this.draftCategory === category.id, onChoose: () => this.draftCategory = category.id })
+            ChoiceChip({ label: category.label, selected: this.draftCategory === category.id, onChoose: () => this.setDraftCategory(category.id) })
           }, (category: WardrobeCategory) => category.id)
         }.width('100%')
         Text('厚度').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
@@ -245,6 +421,77 @@ export struct WardrobePage {
             ChoiceChip({ label: warmth, selected: this.draftWarmth === warmth, onChoose: () => this.draftWarmth = warmth })
           }, (warmth: string) => warmth)
         }.width('100%')
+      }.padding(UI_CARD_PADDING).backgroundColor(UI_COLOR_CARD).borderRadius(UI_MAIN_RADIUS).width('100%')
+
+      Column({ space: 10 }) {
+        SectionHeader({ title: '分层穿搭属性', hint: '选填；不修改原照片与已有衣物记录' })
+        Text('具体款式 · 让算法估计保暖、厚度和覆盖范围')
+          .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ChoiceChip({ label: '暂不细分', selected: this.draftSubtypeId === '', onChoose: () => this.draftSubtypeId = '' })
+          ForEach(GARMENT_SUBTYPES.filter((v: GarmentSubtype) => v.category === this.draftCategory), (subtype: GarmentSubtype) => {
+            ChoiceChip({ label: subtype.label, selected: this.draftSubtypeId === subtype.id,
+              onChoose: () => this.draftSubtypeId = subtype.id })
+          }, (subtype: GarmentSubtype) => subtype.id)
+        }.width('100%')
+        if (this.draftCategory !== 'shoes' && this.draftCategory !== 'accessory') {
+          Text('内衬 / 加绒').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(GARMENT_LININGS, (lining: GarmentLining) => {
+              ChoiceChip({ label: lining.label, selected: this.draftLiningId === lining.id,
+                onChoose: () => this.draftLiningId = lining.id })
+            }, (lining: GarmentLining) => lining.id)
+          }.width('100%')
+        }
+        Text('可用状态').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ChoiceChip({ label: '可参与推荐', selected: this.draftStatus === 'ready',
+            onChoose: () => this.draftStatus = 'ready' })
+          ChoiceChip({ label: '暂不可用 / 洗涤中', selected: this.draftStatus === 'unavailable',
+            onChoose: () => this.draftStatus = 'unavailable' })
+        }.width('100%')
+        if (this.draftCategory !== 'accessory') {
+          Text('穿衣层级（不确定就选自动判断）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ChoiceChip({ label: '自动判断', selected: this.draftRoleId === '', onChoose: () => this.draftRoleId = '' })
+            ForEach(WARDROBE_ROLE_CHOICES.filter((choice: WardrobeRoleChoice) => choice.category === this.draftCategory), (choice: WardrobeRoleChoice) => {
+              ChoiceChip({ label: choice.label, selected: this.draftRoleId === choice.id,
+                onChoose: () => this.draftRoleId = choice.id })
+            }, (choice: WardrobeRoleChoice) => choice.id + '-' + choice.category)
+          }.width('100%')
+        }
+        Button(this.showV2Advanced ? '收起高级参数' : '展开高级参数（可全部留空）')
+          .height(42).fontColor(UI_COLOR_PRIMARY_DARK).backgroundColor(UI_COLOR_PRIMARY_SOFT)
+          .borderRadius(UI_CONTROL_RADIUS).width('100%')
+          .onClick(() => this.showV2Advanced = !this.showV2Advanced)
+        if (this.showV2Advanced && this.draftCategory !== 'accessory') {
+          Text('以下是相对估计量，不是 clo 或实测指标。留空由款式和厚度自动估计。')
+            .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          Text('相对保暖量（0–12）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftWarmthUnits })
+            .height(44).onChange((value: string) => this.draftWarmthUnits = value).width('100%')
+          Text('衣物体积（0–12）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftBulk })
+            .height(44).onChange((value: string) => this.draftBulk = value).width('100%')
+          Text('携带体积（0–20）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftCarryUnits })
+            .height(44).onChange((value: string) => this.draftCarryUnits = value).width('100%')
+          Text('可容纳内层体积（0–20）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftMaxInnerBulk })
+            .height(44).onChange((value: string) => this.draftMaxInnerBulk = value).width('100%')
+          Text('相对透气参数（0–1）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftBreathability })
+            .height(44).onChange((value: string) => this.draftBreathability = value).width('100%')
+          Text('手臂覆盖比例（0–1）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftArmCoverage })
+            .height(44).onChange((value: string) => this.draftArmCoverage = value).width('100%')
+          Text('腿部覆盖比例（0–1）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftLegCoverage })
+            .height(44).onChange((value: string) => this.draftLegCoverage = value).width('100%')
+          Text('脚部覆盖比例（0–1）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+          TextInput({ placeholder: '留空自动估算', text: this.draftFootCoverage })
+            .height(44).onChange((value: string) => this.draftFootCoverage = value).width('100%')
+        }
       }.padding(UI_CARD_PADDING).backgroundColor(UI_COLOR_CARD).borderRadius(UI_MAIN_RADIUS).width('100%')
 
       if (this.draftCategory === 'top' || this.draftCategory === 'outer' || this.draftCategory === 'shoes') {
@@ -323,7 +570,7 @@ export struct WardrobePage {
           Row() {
             Column({space:2}) {
               Text(String(this.items.length)).fontSize(34).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_PRIMARY_DARK)
-              Text('ITEMS / LOCAL').fontSize(9).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT_SECONDARY)
+              Text('件衣物').fontSize(12).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT_SECONDARY)
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Column({space:5}) {
               Text('本地衣柜').fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT)
@@ -333,6 +580,14 @@ export struct WardrobePage {
         }.width('100%').borderRadius(UI_MAIN_RADIUS).clip(true)
           .linearGradient({angle:22,colors:[['#EEF4F0',0.0],['#FBF8F0',1.0]]})
           .border({width:1,color:'#E4E9E4'}).shadow({radius:14,color:UI_SHADOW_SOFT_COLOR,offsetY:4})
+
+        Text(this.v2ReadinessText()).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_PRIMARY_DARK)
+          .padding({left:12,right:12,top:10,bottom:10}).backgroundColor(UI_COLOR_PRIMARY_WASH)
+          .borderRadius(UI_CONTROL_RADIUS).width('100%')
+
+        GarmentCompareCard({items:this.items,compareCount:this.comparisonCount,
+          onRecord:(c:GarmentComparison)=>this.onComparisonRecord(c),
+          onUndo:()=>this.onComparisonUndo()})
 
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(WARDROBE_CATEGORIES, (category: WardrobeCategory) => {

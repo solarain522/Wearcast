@@ -1,6 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { LayerRole, ClothingStatus } from '../domain/layered-types';
 
 // This metadata is independent of weather snapshots and recommendation history.
 // Original photos are copied to the app's persistent files directory, never put
@@ -18,6 +19,19 @@ export interface WardrobeItem {
   rainproof?: boolean;
   rainReady?: boolean;
   smartCasual?: boolean;
+  // Optional V2 wardrobe metadata; v1 Preferences key and saved photos stay unchanged.
+  subtypeId?: string;
+  liningId?: string;
+  layerRole?: LayerRole;
+  status?: ClothingStatus;
+  warmthUnits?: number; // relative, NOT measured clo
+  bulk?: number;
+  carryUnits?: number;
+  maxInnerBulk?: number;
+  breathability?: number; // 0..1
+  armCoverage?: number; // 0..1
+  legCoverage?: number; // 0..1
+  footCoverage?: number; // 0..1
   createdAt: string;
 }
 

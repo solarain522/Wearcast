@@ -8,7 +8,8 @@
     "server": "node server/index.mjs",
     "check:sync": "node scripts/check-sync.mjs",
     "build:regions": "node scripts/build-regions.mjs --download",
-    "build:regions:local": "node scripts/build-regions.mjs"
+    "build:regions:local": "node scripts/build-regions.mjs",
+    "benchmark:field": "npm run build:core && node scripts/field-benchmark.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.3"

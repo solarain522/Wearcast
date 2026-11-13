@@ -2,6 +2,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { getPlace, listRegions, searchRegions, catalogMode, regionCount, publicCities } from './catalog.mjs';
 import { adaptOpenMeteo, adaptAirQuality, InvalidUpstream } from './adapter.mjs';
+import { handleVision, visionEnabled } from './garment-vision.mjs';
 const PORT=Number(process.env.PORT||8787);
 const TTL=30*60*1000;
 const cache=new Map(),pending=new Map(),limits=new Map();
@@ -103,7 +104,13 @@ export function createServer() {
     const now=Date.now();const ip=req.socket.remoteAddress||'unknown';
     res.setHeader('X-Request-Id',id);
     if(!limit(ip))return err(res,id,'RATE_LIMITED',429,'请求过于频繁，请稍后重试',true,{'Retry-After':'60'});
-    if(req.method!=='GET')return err(res,id,'INVALID_ARGUMENT',400,'仅支持 GET');
+    if(path.pathname==='/v1/garment-vision' && req.method==='POST') {
+      return handleVision(req,res,id,response,err,ip);
+    }
+    if(req.method!=='GET')return err(res,id,'INVALID_ARGUMENT',400,'该接口不支持此请求方法');
+    if(path.pathname==='/v1/garment-vision/status') {
+      return response(res,200,{schemaVersion:1,enabled:visionEnabled()});
+    }
     if(path.pathname==='/health')return response(res,200,{status:'ok',schemaVersion:1,serviceVersion:'stage5.1'});
     if(path.pathname==='/v1/cities') {
       const q=path.searchParams.get('q')||'';if(q.length>50)return err(res,id,'INVALID_ARGUMENT',400,'城市搜索长度超出限制');

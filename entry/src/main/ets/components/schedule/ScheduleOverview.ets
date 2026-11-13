@@ -1,5 +1,7 @@
 import { RoutineSegment } from '../../domain/models';
 import { ChoiceChip } from '../common/ChoiceChip';
+import { QuickActivityCard } from './QuickActivityCard';
+import { QuickEnvironment, QuickActivity, QuickClimate } from '../../domain/personalization-v2';
 import { PageHeader } from '../common/PageHeader';
 import {
   UI_COLOR_PRIMARY, UI_COLOR_PRIMARY_DARK, UI_COLOR_PRIMARY_SOFT, UI_COLOR_TEXT,
@@ -18,10 +20,13 @@ export struct ScheduleOverview {
   @Prop blocks:RhythmBlock[]=[];
   @Prop startTime:string='--:--';
   @Prop endTime:string='--:--';
+  @Prop timeZoneHint:string='';
   onModeChange:(mode:string)=>void=(_mode:string)=>{};
   onEdit:(index:number)=>void=(_index:number)=>{};
   onRemove:(index:number)=>void=(_index:number)=>{};
   onSave:()=>void=()=>{};
+  onAddQuick:(e:QuickEnvironment,a:QuickActivity,c:QuickClimate)=>void=
+    (_e:QuickEnvironment,_a:QuickActivity,_c:QuickClimate)=>{};
   private environmentLabel(v:string):string {return v==='indoor'?'室内':(v==='outdoor'?'室外':'室内外混合');}
   private transportLabel(v:string):string {
     if(v==='walk')return '步行';if(v==='cycle')return '骑车';if(v==='transit')return '公交';if(v==='car')return '驾车';return '无交通';
@@ -36,6 +41,10 @@ export struct ScheduleOverview {
         }.width('100%')
         Text(this.planMode==='today'?'今天的修改只影响今天，不会覆盖常用安排。':'常用安排会在没有单独编辑今天时作为默认活动输入。')
           .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        Text(this.timeZoneHint).fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+        if(this.planMode==='today') {
+          QuickActivityCard({onAdd:(e:QuickEnvironment,a:QuickActivity,c:QuickClimate)=>this.onAddQuick(e,a,c)})
+        }
 
         if(this.segments.length>0) {
           Column({space:10}) {

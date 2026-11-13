@@ -5,6 +5,28 @@ export function toChinaDate(iso: string): string {
   return new Date(t + 8 * 3600000).toISOString().slice(0,10);
 }
 export function chinaNowDate(): string { return toChinaDate(new Date().toISOString()); }
+// All supported cities currently use China Standard Time. Use UTC arithmetic
+// rather than the device's time zone when showing / checking itinerary times.
+export function chinaClockHHmm(nowMs: number = Date.now()): string {
+  return new Date(nowMs + 8 * 3600000).toISOString().slice(11, 16);
+}
+export interface RoutineTimeWindow { startHHmm: string; endHHmm: string }
+// A newly-created TODAY activity should not default to an already ended 08:00 slot.
+// Round at least 5 minutes ahead to the next 15-minute boundary.
+// Return null when no valid future interval remains before local midnight.
+export function suggestNextRoutineWindow(nowMs: number = Date.now()): RoutineTimeWindow | null {
+  const hhmm: string = chinaClockHHmm(nowMs);
+  const minutes: number = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const start: number = Math.ceil((minutes + 5) / 15) * 15;
+  if (start >= 1439) return null;
+  const end: number = Math.min(start + 60, 1439);
+  const format = (total: number): string => String(Math.floor(total / 60)).padStart(2, '0') + ':' +
+    String(total % 60).padStart(2, '0');
+  return { startHHmm: format(start), endHHmm: format(end) };
+}
+export function isChinaActivityFinished(date: string, endHHmm: string, nowMs: number = Date.now()): boolean {
+  return Date.parse(asChinaTimestamp(date, endHHmm)) <= nowMs;
+}
 export function isISOOffset(iso: string): boolean {
   return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(iso) && Number.isFinite(Date.parse(iso));
 }

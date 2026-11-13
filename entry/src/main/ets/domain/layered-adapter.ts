@@ -1,0 +1,133 @@
+import {RecommendRequest, HourlyWeather} from './models';
+import {prepareWardrobeForV2} from './wardrobe-v2';
+import {GarmentCalibrationProfile, LegacyWardrobeItem, PlanRequest, PlanScene, PlannerPreference, ThermalCalibration} from './layered-types';
+
+export interface LayeredAdapterResult {
+  request: PlanRequest | null;
+  warnings: string[];
+}
+export interface LayeredAdapterOptions {
+  indoorTemperatureC?: {[segmentId:string]:number};
+  carryCapacityUnits?: number;
+  actionCost?: number;
+  garmentCalibration?: GarmentCalibrationProfile;
+  thermalCalibration?: ThermalCalibration;
+}
+function hourAt(instant:number,weather:HourlyWeather[]):HourlyWeather | null {
+  for(const h of weather) {
+    const t=Date.parse(h.time);
+    if(t<=instant && instant<t+3600000) return h;
+  }
+  return null;
+}
+function validOptional(value:number|null|undefined,lo:number,hi:number):number|undefined {
+  return value!==null&&value!==undefined&&Number.isFinite(value)&&value>=lo&&value<=hi?
+    value:undefined;
+}
+function solarLevel(h:HourlyWeather|null):PlanScene['solarExposure']|undefined {
+  if(h===null) return undefined;
+  if(h.isDay===false) return 'shade';
+  // Neither UV index nor cloud cover directly measure absorbed heat.
+  // Only generate a modest, qualitative proxy when daylight is explicit.
+  if(h.isDay!==true) return undefined;
+  const clouds=validOptional(h.cloudCoverPct,0,100);
+  if(clouds!==undefined) return clouds<=25?'direct':clouds<=65?'partial':'shade';
+  const uv=validOptional(h.uvIndex,0,25);
+  return uv===undefined?undefined:uv>=5?'direct':uv>=2?'partial':'shade';
+}
+function isSnowCode(code:number|null|undefined):boolean {
+  return code!==undefined&&code!==null&&((code>=71&&code<=77)||code===85||code===86);
+}
+function outdoorWeatherFields(h:HourlyWeather|null):Partial<PlanScene> {
+  if(h===null) return {};
+  const airTemp=validOptional(h.temperatureC,-90,65);
+  const apparent=validOptional(h.apparentTemperatureC,-100,70);
+  return {
+    temperatureC:airTemp??apparent??null,
+    temperatureSource:airTemp!==undefined?'air':apparent!==undefined?'apparentFallback':undefined,
+    windSpeedMs:validOptional(h.windSpeedMs,0,100)??null,
+    windGustMs:validOptional(h.windGustMs,0,120),
+    precipitationProbability:validOptional(h.precipitationProbability,0,1)??null,
+    precipitationMm:validOptional(h.precipitationMm,0,150),
+    rainMm:validOptional(h.rainMm,0,150),showersMm:validOptional(h.showersMm,0,150),
+    snowfallCm:validOptional(h.snowfallCm,0,100),
+    snowRisk:isSnowCode(h.weatherCode),
+    relativeHumidityPct:validOptional(h.relativeHumidityPct,0,100),
+    uvIndex:validOptional(h.uvIndex,0,25),isDay:h.isDay??undefined,
+    cloudCoverPct:validOptional(h.cloudCoverPct,0,100),
+    apparentTemperatureC:apparent,
+    solarExposure:solarLevel(h)
+  };
+}
+/** Bridges existing v1 data into the separate V2 algorithm.
+ *  Mixed indoor/outdoor segments are deliberately rejected: outdoorMinutes
+ *  does NOT reveal when indoor/outdoor transitions occur. The UI must ask.
+ */
+export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeItem[],
+  options:LayeredAdapterOptions={}):LayeredAdapterResult {
+  const warnings:string[]=[];
+  if(req.itinerary.mode!=='personalized' || req.itinerary.segments.length===0) {
+    return {request:null,warnings:['全天分层规划需要明确的个人行程，通用天气参考不足以确定穿脱时间']};
+  }
+  if(req.itinerary.segments.some(s=>s.environment==='mixed')) {
+    return {request:null,warnings:['混合室内外行程缺少准确切换时间，请拆成独立的室内和室外时段']};
+  }
+  const now=Date.parse(req.context.now);
+  const fetched=Date.parse(req.weather.fetchedAt);
+  if(!Number.isFinite(now)||!Number.isFinite(fetched)||now-fetched>180*60000||fetched-now>5*60000)
+    return {request:null,warnings:['天气数据已过期或时间无效，请先刷新天气']};
+  if(now-fetched>60*60000) warnings.push('天气来自最近缓存，建议联网刷新');
+  const scenes:PlanScene[]=[];
+  const active=req.itinerary.segments.filter(s=>Date.parse(s.end)>now).slice()
+    .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  for(const s of active) {
+    const start=Math.max(now,Date.parse(s.start)),end=Date.parse(s.end);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)
+      return {request:null,warnings:['无效的行程时间']};
+    if(s.environment==='indoor') {
+      const configured=options.indoorTemperatureC?.[s.id];
+      const known=s.indoorClimate==='neutral'?22:s.indoorClimate==='cool'?18:s.indoorClimate==='warm'?26:null;
+      const temperatureC=configured!==undefined?configured:known;
+      if(temperatureC===null) warnings.push(s.label+'室温未知，模型将使用临时值，需要确认');
+      scenes.push({id:s.id,label:s.label,start:new Date(start).toISOString(),end:new Date(end).toISOString(),
+        environment:'indoor',temperatureC,windSpeedMs:null,precipitationProbability:null,
+        activity:s.activity,changeOpportunity:'public',dressCode:s.dressCode});
+    } else {
+      // Split by actual hourly forecast, and forbid changes *within* one
+      // continuous outdoor segment. Change opportunities are at segment edges.
+      let current=start,index=0;
+      while(current<end) {
+        const next=Math.min(end,(Math.floor(current/3600000)+1)*3600000);
+        const h=hourAt(current,req.weather.hourly);
+        if(h===null) warnings.push(s.label+'部分时段缺少逐小时天气');
+        const weather=outdoorWeatherFields(h);
+        if(weather.temperatureSource==='apparentFallback') warnings.push(s.label+'气温缺失，使用逐小时体感温度代替；避免重复计算风寒');
+        scenes.push({id:s.id+'@'+index,label:s.label,start:new Date(current).toISOString(),
+          end:new Date(next).toISOString(),environment:'outdoor',
+          temperatureC:weather.temperatureC??null,windSpeedMs:weather.windSpeedMs??null,
+          precipitationProbability:weather.precipitationProbability??null,
+          activity:s.activity,changeOpportunity:index===0?'public':'none',dressCode:s.dressCode,
+          temperatureSource:weather.temperatureSource,
+          relativeHumidityPct:weather.relativeHumidityPct,
+          windGustMs:weather.windGustMs,precipitationMm:weather.precipitationMm,
+          rainMm:weather.rainMm,showersMm:weather.showersMm,
+          snowfallCm:weather.snowfallCm,snowRisk:weather.snowRisk,
+          uvIndex:weather.uvIndex,isDay:weather.isDay,cloudCoverPct:weather.cloudCoverPct,
+          apparentTemperatureC:weather.apparentTemperatureC,solarExposure:weather.solarExposure});
+        current=next;index++;
+      }
+    }
+  }
+  if(scenes.length===0) return {request:null,warnings:['当天已经没有剩余行程']};
+  const preference:PlannerPreference={
+    thermalBias:req.profile.thermalPreference,
+    carryCapacityUnits:options.carryCapacityUnits??(req.profile.carryPreference==='minimal'?2.2:5),
+    actionCost:options.actionCost??0.3,
+    calibration:options.thermalCalibration
+  };
+  const inventory=prepareWardrobeForV2(wardrobe);
+  warnings.push(...inventory.warnings);
+  warnings.push('背包容量及室内温度可能基于默认估计，建议用户确认');
+  return {request:{schemaVersion:2,garments:inventory.garments,scenes,preference,
+    excludedIds:[],garmentCalibration:options.garmentCalibration},warnings};
+}

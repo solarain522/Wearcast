@@ -94,7 +94,7 @@ function dashboardPage(resolver) {
     chinaNowDate:()=>clock.date,toChinaDate:validation.toChinaDate,setTimeout:()=>1,clearTimeout:()=>{}
   });
   const page=Object.assign(new Page(),{state:{profile:{cityId:city}},mode:'live',forecastSequence:0,airQualitySequence:0,
-    weatherDashboardOpen:true,client:{readForecast:(...args)=>resolver('forecast',...args),readAirQuality:(...args)=>resolver('air',...args)}});
+    weatherDashboardOpen:true,refreshLayeredPlan:()=>{},client:{readForecast:(...args)=>resolver('forecast',...args),readAirQuality:(...args)=>resolver('air',...args)}});
   return {page,clock};
 }
 function dataFor(kind,id,target=date,age=0) {
