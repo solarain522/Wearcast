@@ -352,7 +352,7 @@ export struct WeatherDashboard {
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }.width('100%')
         }.padding({ left: 15, right: 15, top: 13, bottom: 13 })
-          .backgroundColor(UI_COLOR_PRIMARY_WASH).borderRadius(15).width('100%')
+        .backgroundColor(UI_COLOR_PRIMARY_WASH).borderRadius(15).width('100%')
 
         Slider({
           value: Math.min(this.focusHourIndex, this.hourly().length - 1),
@@ -362,7 +362,7 @@ export struct WeatherDashboard {
           .blockColor(UI_COLOR_PRIMARY).selectedColor('#92BAAE').trackColor('#E4EBE6')
           .trackThickness(3)
           .enabled(this.hourly().length > 1)
-          .onChange((value: number, mode: SliderChangeMode) => {
+          .onChange((value: number) => {
             this.focusHourIndex = Math.round(value);
           })
         Row() {
@@ -390,39 +390,88 @@ export struct WeatherDashboard {
     Column({ space: 12 }) {
       Row({ space: 12 }) {
         Column({ space: 4 }) {
-          Text('更多天气指标').fontSize(16).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT)
-          Text('湿度、UV、风向与日照').fontSize(12).fontColor(UI_COLOR_TEXT_SECONDARY)
+          Text('更多天气指标')
+            .fontSize(16).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT)
+          Text('湿度、UV、风向与日照')
+            .fontSize(12).fontColor(UI_COLOR_TEXT_SECONDARY)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+
         Text(this.detailsOpen ? '收起  −' : '展开  +')
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_PRIMARY_DARK)
-      }.width('100%').height(48).onClick(() => {
+      }
+      .width('100%').height(48)
+      .onClick(() => {
         this.getUIContext().animateTo({ duration: UI_MOTION_MEDIUM, curve: Curve.EaseOut }, () => {
           this.detailsOpen = !this.detailsOpen;
         });
       })
+
       if (this.detailsOpen) {
         Grid() {
-          GridItem() { this.tinyMetric('湿度', this.number(this.maxHourValue('humidity')) + (this.maxHourValue('humidity') === null ? '' : '%'), '全天最高') }
-          GridItem() { this.tinyMetric('UV 指数', this.number(this.optional(this.selected()?.uvIndexMax), 1), '全天最高') }
-          GridItem() { this.tinyMetric('最大阵风', this.number(this.optional(this.selected()?.windGustMaxMs), 1) + ' m/s', '全天最大') }
-          GridItem() { this.tinyMetric('能见度', this.minVisibility() === null ? '--' : this.number(this.minVisibility()! / 1000, 1) + ' km', '全天最低') }
-          GridItem() { this.tinyMetric('平均云量', this.number(this.averageCloud()) + (this.averageCloud() === null ? '' : '%'), '全天小时均值') }
-          GridItem() { this.tinyMetric('露点', this.number(this.maxHourValue('dew'), 1) + '°', '逐小时最高') }
-          GridItem() { this.tinyMetric('风向', this.windDirectionLabel(), '较强风时段') }
-          GridItem() { this.tinyMetric('日照', this.sunshineText(), '全天日照时长') }
-          GridItem() { this.tinyMetric('日出', this.clock(this.selected()?.sunrise || null), '当地预报时间') }
-          GridItem() { this.tinyMetric('日落', this.clock(this.selected()?.sunset || null), '当地预报时间') }
-          GridItem() { this.tinyMetric('降雪总量', this.number(this.optional(this.selected()?.snowfallSumCm), 1) + ' cm', '全天累计') }
-          GridItem() { this.tinyMetric('降水总量', this.number(this.optional(this.selected()?.precipitationSumMm), 1) + ' mm', '全天累计') }
-        }.columnsTemplate('1fr 1fr').columnsGap(10).rowsGap(10).width('100%')
+          GridItem() {
+            this.tinyMetric('湿度',
+              this.number(this.maxHourValue('humidity')) +
+                (this.maxHourValue('humidity') === null ? '' : '%'), '全天最高')
+          }
+          GridItem() {
+            this.tinyMetric('UV 指数',
+              this.number(this.optional(this.selected()?.uvIndexMax), 1), '全天最高')
+          }
+          GridItem() {
+            this.tinyMetric('最大阵风',
+              this.number(this.optional(this.selected()?.windGustMaxMs), 1) + ' m/s', '全天最大')
+          }
+          GridItem() {
+            this.tinyMetric('能见度',
+              this.minVisibility() === null ? '--' :
+                this.number(this.minVisibility()! / 1000, 1) + ' km', '全天最低')
+          }
+          GridItem() {
+            this.tinyMetric('平均云量',
+              this.number(this.averageCloud()) +
+                (this.averageCloud() === null ? '' : '%'), '全天小时均值')
+          }
+          GridItem() {
+            this.tinyMetric('露点', this.number(this.maxHourValue('dew'), 1) + '°', '逐小时最高')
+          }
+          GridItem() {
+            this.tinyMetric('风向', this.windDirectionLabel(), '较强风时段')
+          }
+          GridItem() {
+            this.tinyMetric('日照', this.sunshineText(), '全天日照时长')
+          }
+          GridItem() {
+            this.tinyMetric('日出', this.clock(this.selected()?.sunrise || null), '当地预报时间')
+          }
+          GridItem() {
+            this.tinyMetric('日落', this.clock(this.selected()?.sunset || null), '当地预报时间')
+          }
+          GridItem() {
+            this.tinyMetric('降雪总量',
+              this.number(this.optional(this.selected()?.snowfallSumCm), 1) + ' cm', '全天累计')
+          }
+          GridItem() {
+            this.tinyMetric('降水总量',
+              this.number(this.optional(this.selected()?.precipitationSumMm), 1) + ' mm', '全天累计')
+          }
+        }
+        .columnsTemplate('1fr 1fr').columnsGap(10).rowsGap(10).width('100%')
+
         Text('数据源：' + (this.forecast?.sourceMode === 'demo' ? '演示场景' : 'Open-Meteo') +
-          ' · 缺失字段以 -- 表示').fontSize(11).fontColor(UI_COLOR_TEXT_TERTIARY).width('100%')
+          ' · 缺失字段以 -- 表示')
+          .fontSize(11).fontColor(UI_COLOR_TEXT_TERTIARY).width('100%')
+
         if (this.forecast !== null && this.forecast.missingFields.length > 0) {
-          Text('部分天气指标尚未完整提供。').fontSize(12).fontColor(UI_COLOR_TEXT_SECONDARY)
+          Text('部分天气指标尚未完整提供。')
+            .fontSize(12).fontColor(UI_COLOR_TEXT_SECONDARY)
         }
       }
-    }.padding(UI_CARD_PADDING).backgroundColor(UI_COLOR_CARD).borderRadius(UI_MAIN_RADIUS)
-      .border({ width: 1, color: UI_COLOR_BORDER }).width('100%')
+    }
+    .padding(UI_CARD_PADDING)
+    .backgroundColor(UI_COLOR_CARD)
+    .borderRadius(UI_MAIN_RADIUS)
+    .border({ width: 1, color: UI_COLOR_BORDER })
+    .width('100%')
   }
 
   @Builder
@@ -462,7 +511,7 @@ export struct WeatherDashboard {
           .fontSize(11).fontColor(UI_COLOR_TEXT_TERTIARY)
       }
     }.padding(UI_CARD_PADDING).backgroundColor(UI_COLOR_CARD).borderRadius(UI_MAIN_RADIUS)
-      .border({ width: 1, color: UI_COLOR_BORDER }).width('100%')
+    .border({ width: 1, color: UI_COLOR_BORDER }).width('100%')
   }
 
   build() {
