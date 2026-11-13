@@ -95,6 +95,20 @@ export struct WeatherTrendChart {
     return top + (max - value) * height / (max - min);
   }
 
+  // Actual temperature extremes for the 综合 tab (not the padded axis limits).
+  private temperatureExtremes(): number[] {
+    let low: number | null = null;
+    let high: number | null = null;
+    for (let i: number = 0; i < this.hours.length; i++) {
+      const value: number | null = this.hours[i].temperatureC;
+      if (value === null) { continue; }
+      if (low === null || value < low) { low = value; }
+      if (high === null || value > high) { high = value; }
+    }
+    if (low === null || high === null) { return []; }
+    return low === high ? [high] : [high, low];
+  }
+
   // Nulls are intentionally broken segments, never interpolated as zero or
   // joined across an unknown weather hour.
   private drawSeries(min: number, max: number, left: number, width: number,
@@ -118,6 +132,7 @@ export struct WeatherTrendChart {
     if (secondary) { ctx.setLineDash([]); }
   }
 
+
   private drawChart(): void {
     const ctx: CanvasRenderingContext2D = this.context;
     const w: number = this.chartWidth;
@@ -127,22 +142,23 @@ export struct WeatherTrendChart {
     if (!this.hasPrimaryData()) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#879390';
-      ctx.font = '13px sans-serif';
+      ctx.font = '14vp sans-serif';
       ctx.fillText('该图层暂无有效逐小时数据', w / 2, 106);
       return;
     }
-    const left: number = 37;
-    const right: number = w - 12;
+    const left: number = 52;
+    const right: number = w - 16;
     const top: number = 20;
     const bottom: number = 182;
     const plotWidth: number = right - left;
     const plotHeight: number = bottom - top;
     const min: number = this.minValue();
     const max: number = this.maxValue(min);
+    const extremes: number[] = this.mode === 0 ? this.temperatureExtremes() : [];
 
-    ctx.font = '11px sans-serif';
+    ctx.font = '12vp sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#879390';
+    ctx.fillStyle = '#526A63';
     ctx.lineWidth = 1;
     for (let tick: number = 0; tick <= 4; tick++) {
       const y: number = top + (plotHeight * tick / 4);
@@ -153,20 +169,51 @@ export struct WeatherTrendChart {
       ctx.stroke();
       const value: number = max - (max - min) * tick / 4;
       const label: string = this.mode === 2 ? Math.round(value) + '%' : Math.round(value).toString();
-      ctx.fillText(label, left - 7, y + 4);
+      // Avoid duplicate/overlapping numbers next to the extrema labels.
+      let nearExtreme: boolean = false;
+      for (let j: number = 0; j < extremes.length; j++) {
+        const extremeY: number = this.yFor(extremes[j], min, max, top, plotHeight);
+        if (Math.abs(y - extremeY) < 13) { nearExtreme = true; }
+      }
+      if (!nearExtreme) { ctx.fillText(label, left - 7, y + 4); }
+    }
+
+    // Draw guide lines behind the actual weather data.
+    if (extremes.length > 0) {
+      ctx.strokeStyle = '#A4BDB4';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 5]);
+      for (let i: number = 0; i < extremes.length; i++) {
+        const y: number = this.yFor(extremes[i], min, max, top, plotHeight);
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#264F45';
+      ctx.font = 'bold 15vp sans-serif';
+      ctx.textAlign = 'right';
+      for (let i: number = 0; i < extremes.length; i++) {
+        const y: number = this.yFor(extremes[i], min, max, top, plotHeight);
+        const label: string = (Math.round(extremes[i] * 10) / 10).toString() + '°';
+        ctx.fillText(label, left - 7, y + 4);
+      }
     }
     if (this.hours.length === 0) {
       ctx.textAlign = 'center';
-      ctx.font = '13px sans-serif';
+      ctx.font = '14vp sans-serif';
       ctx.fillText('所选日期没有逐小时天气数据', w / 2, 108);
       return;
     }
 
+    let maxRain: number = 0;
     if (this.hasRainBars()) {
-      let maxRain: number = 0;
       for (let i: number = 0; i < this.hours.length; i++) {
         const mm: number | null = this.hours[i].precipitationMm;
-        if (mm !== null && mm > maxRain) { maxRain = mm; }
+        if (mm !== null && mm > maxRain) {
+          maxRain = mm;
+        }
       }
       const barWidth: number = Math.max(3, Math.min(12, plotWidth / this.hours.length * 0.55));
       for (let i: number = 0; i < this.hours.length; i++) {
@@ -202,9 +249,11 @@ export struct WeatherTrendChart {
       ctx.lineWidth = 2.5; ctx.stroke();
     }
 
+
+
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#7C8B87';
-    ctx.font = '11px sans-serif';
+    ctx.fillStyle = '#526A63';
+    ctx.font = '12vp sans-serif';
     const count: number = w < 280 ? 3 : 5;
     for (let tick: number = 0; tick < count; tick++) {
       const index: number = Math.round(tick * (this.hours.length - 1) / (count - 1));

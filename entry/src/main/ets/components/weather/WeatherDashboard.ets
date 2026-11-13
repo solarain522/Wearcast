@@ -24,6 +24,7 @@ export struct WeatherDashboard {
   @Prop airError: string = '';
   @Prop loading: boolean = false;
   @Prop airLoading: boolean = false;
+  @Prop showHeader: boolean = true;
   onBack: () => void = () => {};
   onRefresh: () => void = () => {};
   onSelectDay: (index: number) => void = (_index: number) => {};
@@ -516,19 +517,21 @@ export struct WeatherDashboard {
 
   build() {
     Column({ space: 17 }) {
-      Row({ space: 12 }) {
-        Button('‹').width(42).height(42).fontSize(26).fontColor(UI_COLOR_PRIMARY_DARK)
-          .backgroundColor(UI_COLOR_PRIMARY_SOFT).borderRadius(21).onClick(() => this.onBack())
-        Column({ space: 3 }) {
-          Text('WEATHER / FORECAST').fontSize(10).letterSpacing(1.2).fontColor(UI_COLOR_PRIMARY)
-          Text('天气看板').fontSize(UI_FONT_PAGE_TITLE).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT)
-          Text(this.regionLabel).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button(this.loading || this.airLoading ? '更新中' : '刷新')
-          .fontSize(13).fontColor(UI_COLOR_PRIMARY_DARK).backgroundColor(UI_COLOR_PRIMARY_SOFT)
-          .borderRadius(UI_CONTROL_RADIUS).onClick(() => this.onRefresh())
-      }.width('100%')
+      if (this.showHeader) {
+        Row({ space: 12 }) {
+          Button('‹').width(42).height(42).fontSize(26).fontColor(UI_COLOR_PRIMARY_DARK)
+            .backgroundColor(UI_COLOR_PRIMARY_SOFT).borderRadius(21).onClick(() => this.onBack())
+          Column({ space: 3 }) {
+            Text('WEATHER / FORECAST').fontSize(10).letterSpacing(1.2).fontColor(UI_COLOR_PRIMARY)
+            Text('天气看板').fontSize(UI_FONT_PAGE_TITLE).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT)
+            Text(this.regionLabel).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Button(this.loading || this.airLoading ? '更新中' : '刷新')
+            .fontSize(13).fontColor(UI_COLOR_PRIMARY_DARK).backgroundColor(UI_COLOR_PRIMARY_SOFT)
+            .borderRadius(UI_CONTROL_RADIUS).onClick(() => this.onRefresh())
+        }.width('100%')
+      }
 
       if (this.forecastError) {
         Text((this.forecast === null ? '' : '正在显示缓存 · ') + this.forecastError)

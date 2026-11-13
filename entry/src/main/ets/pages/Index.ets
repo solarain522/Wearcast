@@ -22,7 +22,7 @@ import { detectAdministrativeArea, LocationCandidate } from '../data/LocationSer
 import { demoWeather, demoForecast, demoAirQuality } from '../data/DemoWeather';
 import {
   LocalState, Profile, RecommendRequest, Recommendation,
-  WeatherEnvelope, HourlyWeather, AirQualityEnvelope, RoutineSegment,
+  WeatherEnvelope, HourlyWeather, DailyWeather, AirQualityEnvelope, RoutineSegment,
   Segment, Feedback
 } from '../domain/models';
 import {
@@ -38,7 +38,7 @@ import {
   UI_COLOR_BORDER, UI_COLOR_DANGER_BG, UI_COLOR_DANGER, UI_COLOR_WEATHER_SKY,
   UI_COLOR_WEATHER_COLD, UI_COLOR_WEATHER_WARM, UI_COLOR_WEATHER_RAIN, UI_COLOR_WEATHER_MIST,
   UI_PAGE_PADDING, UI_SECTION_GAP, UI_CARD_PADDING, UI_HERO_RADIUS,
-  UI_MAIN_RADIUS, UI_CONTROL_RADIUS, UI_FONT_BODY, UI_FONT_AUX,
+  UI_MAIN_RADIUS, UI_CONTROL_RADIUS, UI_FONT_PAGE_TITLE, UI_FONT_BODY, UI_FONT_AUX,
   UI_FONT_CAPTION, UI_MOTION_MEDIUM, UI_MOTION_PAGE
 } from '../ui/UiTokens';
 
@@ -80,6 +80,12 @@ struct Index {
   @State private state:LocalState=blankState();
   @State private current:Recommendation|null=null;
   @State private forecast:WeatherEnvelope|null=null;
+  // Home summary stays reactive even when the dashboard is not open.
+  @State private homeForecastData:WeatherEnvelope|null=null;
+  @State private homeRain:string='--';
+  @State private homeHumidity:string='--';
+  @State private homeGust:string='--';
+  @State private homeUv:string='--';
   @State private forecastLoading:boolean=false;
   @State private airQuality:AirQualityEnvelope|null=null;
   @State private airQualityLoading:boolean=false;
@@ -258,29 +264,105 @@ struct Index {
     const list=this.state.weatherCache.filter((w:WeatherEnvelope)=>w.cityId===this.state.profile!.cityId&&w.sourceMode===this.mode&&w.hourly.some(h=>toChinaDate(h.time)===chinaNowDate()));
     return list.length?list[list.length-1]:null;
   }
-  private nearestHour(w:WeatherEnvelope):HourlyWeather|null {
-    const now=Date.now();
-    return w.hourly.find(h=>Date.parse(h.time)<=now&&now<Date.parse(h.time)+3600000)||null;
+  // Prefer the dashboard's validated seven-day data; the separate home fetch
+  // is only a fallback. Both must match the current city, mode and China date.
+  private homeForecast():WeatherEnvelope|null {
+    const candidates:WeatherEnvelope[]=[];
+    if(this.forecast)candidates.push(this.forecast);
+    if(this.homeForecastData)candidates.push(this.homeForecastData);
+    for(const f of candidates) {
+      if(this.state.profile && f.cityId===this.state.profile.cityId && f.sourceMode===this.mode &&
+        this.cacheAgeOk(f.fetchedAt,180) &&
+        f.hourly.some(h=>toChinaDate(h.time)===chinaNowDate()))return f;
+    }
+    return null;
+  }
+  private rainPeak(w:WeatherEnvelope|null):number|null {
+    if(!w)return null;
+    const date=chinaNowDate();
+    const day:DailyWeather|undefined=w.daily?.find(d=>d.date===date);
+    let peak:number|null=day?.precipitationProbabilityMax??null;
+    for(const h of w.hourly) {
+      if(toChinaDate(h.time)!==date||h.precipitationProbability===null)continue;
+      peak=peak===null?h.precipitationProbability:Math.max(peak,h.precipitationProbability);
+    }
+    return peak;
+  }
+  private uvPeak(w:WeatherEnvelope|null):number|null {
+    if(!w)return null;
+    const date=chinaNowDate();
+    const day:DailyWeather|undefined=w.daily?.find(d=>d.date===date);
+    let peak:number|null=day?.uvIndexMax??null;
+    if(peak!==null)return peak;
+    for(const h of w.hourly) {
+      if(toChinaDate(h.time)!==date||h.uvIndex===undefined||h.uvIndex===null)continue;
+      peak=peak===null?h.uvIndex:Math.max(peak,h.uvIndex);
+    }
+    return peak;
+  }
+  // The exact current hour may have a missing field, even if its neighbours
+  // are valid. Use the nearest real value at most 3 hours away, not a daily max.
+  private nearestMetric(w:WeatherEnvelope|null,kind:string):number|null {
+    if(!w)return null;
+    const now=Date.now(),date=chinaNowDate();
+    let best:number|null=null,bestDelta:number=3*3600000+1;
+    for(const h of w.hourly) {
+      if(toChinaDate(h.time)!==date)continue;
+      const v:number|null|undefined=kind==='humidity'?h.relativeHumidityPct:h.windGustMs;
+      if(v===undefined||v===null)continue;
+      const delta=Math.abs(Date.parse(h.time)-now);
+      if(delta<bestDelta){best=v;bestDelta=delta;}
+    }
+    return best;
   }
   private currentRainMetric():string {
-    const w=this.latestWeather();if(!w)return '--';let max=0;let found=false;
-    for(let i=0;i<w.hourly.length;i++){const v=w.hourly[i].precipitationProbability;if(v!==null){found=true;if(v>max)max=v;}}
-    return found?Math.round(max*100)+'%':'--';
+    const f=this.rainPeak(this.homeForecast());
+    const value=f===null?this.rainPeak(this.latestWeather()):f;
+    return value===null?'--':Math.round(value*100)+'%';
   }
   private currentHumidityMetric():string {
-    const w=this.latestWeather();if(!w)return '--';const h=this.nearestHour(w);const v=h?.relativeHumidityPct;
-    return v===undefined||v===null?'--':Math.round(v)+'%';
+    const v=this.nearestMetric(this.homeForecast(),'humidity')??
+      this.nearestMetric(this.latestWeather(),'humidity');
+    return v===null?'--':Math.round(v)+'%';
   }
   private currentGustMetric():string {
-    const w=this.latestWeather();if(!w)return '--';const h=this.nearestHour(w);const v=h?.windGustMs;
-    return v===undefined||v===null?'--':v.toFixed(1)+'m/s';
+    const v=this.nearestMetric(this.homeForecast(),'gust')??
+      this.nearestMetric(this.latestWeather(),'gust');
+    return v===null?'--':v.toFixed(1)+' m/s';
   }
   private currentUvMetric():string {
-    const w=this.latestWeather();if(!w)return '--';const day=w.daily&&w.daily.length?w.daily[0]:null;
-    if(day&&typeof day.uvIndexMax==='number')return day.uvIndexMax.toFixed(1);
-    let peak:number|null=null;
-    for(const h of w.hourly)if(h.uvIndex!==undefined&&h.uvIndex!==null)peak=peak===null?h.uvIndex:Math.max(peak,h.uvIndex);
-    return peak===null?'--':peak.toFixed(1);
+    const f=this.uvPeak(this.homeForecast());
+    const value=f===null?this.uvPeak(this.latestWeather()):f;
+    return value===null?'--':value.toFixed(1);
+  }
+  private syncHomeMetrics():void {
+    // Updating @State strings explicitly forces the TodayOverview/WeatherHero
+    // props to re-render when the forecast arrives asynchronously.
+    this.homeRain=this.currentRainMetric();
+    this.homeHumidity=this.currentHumidityMetric();
+    this.homeGust=this.currentGustMetric();
+    this.homeUv=this.currentUvMetric();
+  }
+  private clearHomeMetrics():void {
+    this.homeForecastData=null;
+    this.homeRain='--';this.homeHumidity='--';
+    this.homeGust='--';this.homeUv='--';
+  }
+  private async supplementHomeMetrics(city:string,date:string,ticket:number):Promise<void> {
+    if(this.mode!=='live'||this.forecastLoading||this.homeForecast())return;
+    if(this.homeRain!=='--'&&this.homeHumidity!=='--'&&
+      this.homeGust!=='--'&&this.homeUv!=='--')return;
+    try {
+      const data=await this.client.readForecast(city,date);
+      if(ticket!==this.sequence||this.mode!=='live'||
+        this.state.profile?.cityId!==city||date!==chinaNowDate())return;
+      if(!this.cacheAgeOk(data.fetchedAt,180))return;
+      this.homeForecastData=data;
+      this.syncHomeMetrics();
+    } catch(e) {
+      // Missing provider values remain --; a failed request never becomes 0.
+      // The visible home weather card can still render from /v1/weather.
+    }
   }
   private environmentSignalsText():string {
     const signals=this.current?.environmentAdvice?.signals||[];
@@ -335,6 +417,8 @@ struct Index {
       const index=data.daily?.findIndex(d=>d.date===selected)??-1;
       this.forecastDayIndex=Math.max(0,index);
       this.forecast=data;
+      this.homeForecastData=data;
+      if(this.state.weatherCache!==undefined)this.syncHomeMetrics();
       if(!this.cacheAgeOk(data.fetchedAt,30))this.forecastError='服务返回了缓存数据';
     } catch(e) {
       if(ticket!==this.forecastSequence||!this.dashboardMatches(key))return;
@@ -505,11 +589,15 @@ struct Index {
     const cached=s.weatherCache.filter(x=>!(x.cityId===w.cityId&&toChinaDate(x.fetchedAt)===req.context.targetDate));
     cached.push(w);
     s.snapshots=snapshots;s.weatherCache=cached;
-    if(await this.persist(s)) this.candidates=proposeCalibration(this.state.feedback,this.state.snapshots,this.state.profile!,this.state.adjustments,new Date().toISOString());
+    if(await this.persist(s)) {
+      this.syncHomeMetrics();
+      this.candidates=proposeCalibration(this.state.feedback,this.state.snapshots,this.state.profile!,this.state.adjustments,new Date().toISOString());
+    }
   }
   private async refresh():Promise<void> {
     if(!this.state.profile)return;
     const city=this.state.profile.cityId,date=chinaNowDate(),ticket=++this.sequence;
+    this.syncHomeMetrics();
     this.loading=true;this.notice='';
     if(this.mode==='demo') {
       await this.applyWeather(demoWeather(city,date,new Date().toISOString()));
@@ -533,7 +621,16 @@ struct Index {
           this.current = null;
         }
       }
-    } finally {if(ticket===this.sequence)this.loading=false;}
+    } finally {
+      if(ticket===this.sequence) {
+        this.loading=false;
+        this.syncHomeMetrics();
+        // Let the home screen display immediately; fill missing cards when forecast arrives.
+        if(this.mode==='live'&&this.state.profile?.cityId===city&&date===chinaNowDate()) {
+          this.supplementHomeMetrics(city,date,ticket);
+        }
+      }
+    }
   }
   private async finishOnboard():Promise<void> {
     const s=this.copyState();s.inputRevision++;
@@ -549,6 +646,7 @@ struct Index {
     const s=this.copyState();s.profile=p;s.inputRevision++;
     if(!await this.persist(s))return false;
     if(this.dashboardKey&&!this.dashboardMatches(this.dashboardKey))this.resetDashboard();
+    this.clearHomeMetrics();
     await this.refresh();
     return true;
   }
@@ -711,7 +809,8 @@ struct Index {
   private async changeMode(next:string):Promise<void> {
     if(!this.store || this.mode===next)return;
     this.sequence++;const switchId=++this.modeSequence;const currentProfile=this.state.profile;
-    this.resetDashboard();this.closeDashboard();this.mode=next;this.current=null;this.temporaryExcludes=[];this.candidates=[];
+    this.resetDashboard();this.closeDashboard();this.mode=next;this.clearHomeMetrics();
+    this.current=null;this.temporaryExcludes=[];this.candidates=[];
     const loaded=await this.store.load(next);
     if(switchId!==this.modeSequence)return;
     if(next==='demo'&&!loaded.profile&&currentProfile) {
@@ -862,6 +961,7 @@ struct Index {
     await new WardrobeStore(this.getUIContext().getHostContext() as common.UIAbilityContext).clearAll();
     this.sequence++;this.modeSequence++;
     this.resetDashboard();this.closeDashboard();this.navStack.clear();
+    this.clearHomeMetrics();
     this.state=blankState();this.current=null;this.mode='live';this.tab=0;this.clearConfirm=false;
     this.wardrobeLoadSequence++;this.wardrobeItems=[];this.wardrobeSelections=[];this.wardrobeMessage='';
     this.candidates=[];this.temporaryExcludes=[];this.showSuccess('本机数据已清除');
@@ -960,22 +1060,43 @@ struct Index {
   private destination(name:string,_param:Object) {
     if(name==='weather') {
       NavDestination() {
-        Scroll() {
-          WeatherDashboard({
-            forecast:this.forecast,
-            airQuality:this.airQuality,
-            regionLabel:this.currentRegionLabel(),
-            selectedDay:this.forecastDayIndex,
-            referenceDate:this.dashboardDate,
-            forecastError:this.forecastError,
-            airError:this.airError,
-            loading:this.forecastLoading,
-            airLoading:this.airQualityLoading,
-            onBack:()=>this.closeDashboard(),
-            onRefresh:()=>this.refreshWeatherDashboard(),
-            onSelectDay:(index:number)=>{this.forecastDayIndex=index;}
-          })
-        }.edgeEffect(EdgeEffect.Spring).scrollBar(BarState.Off).width('100%').height('100%')
+        Column({space:0}) {
+          // Outside Scroll: always visible, even after scrolling to the bottom.
+          Row({space:12}) {
+            Button('‹').width(42).height(42).fontSize(26).fontColor(UI_COLOR_PRIMARY_DARK)
+              .backgroundColor(UI_COLOR_PRIMARY_SOFT).borderRadius(21).onClick(()=>this.closeDashboard())
+            Column({space:3}) {
+              Text('WEATHER / FORECAST').fontSize(10).letterSpacing(1.2).fontColor(UI_COLOR_PRIMARY)
+              Text('天气看板').fontSize(UI_FONT_PAGE_TITLE).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT)
+              Text(this.currentRegionLabel()).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY)
+                .maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Button(this.forecastLoading||this.airQualityLoading?'更新中':'刷新')
+              .fontSize(13).fontColor(UI_COLOR_PRIMARY_DARK).backgroundColor(UI_COLOR_PRIMARY_SOFT)
+              .borderRadius(UI_CONTROL_RADIUS).onClick(()=>this.refreshWeatherDashboard())
+          }
+          .width('100%')
+          .padding({left:UI_PAGE_PADDING,right:UI_PAGE_PADDING,top:10,bottom:10})
+          .backgroundColor(UI_COLOR_BG)
+
+          Scroll() {
+            WeatherDashboard({
+              forecast:this.forecast,
+              airQuality:this.airQuality,
+              regionLabel:this.currentRegionLabel(),
+              selectedDay:this.forecastDayIndex,
+              referenceDate:this.dashboardDate,
+              forecastError:this.forecastError,
+              airError:this.airError,
+              loading:this.forecastLoading,
+              airLoading:this.airQualityLoading,
+              showHeader:false,
+              onBack:()=>this.closeDashboard(),
+              onRefresh:()=>this.refreshWeatherDashboard(),
+              onSelectDay:(index:number)=>{this.forecastDayIndex=index;}
+            })
+          }.edgeEffect(EdgeEffect.Spring).scrollBar(BarState.Off).width('100%').layoutWeight(1)
+        }.width('100%').height('100%')
       }.hideTitleBar(true).onBackPressed(()=>{this.closeDashboard();return true;})
     } else if(name==='editor') {
       NavDestination() {
@@ -1022,8 +1143,8 @@ struct Index {
                   regionLabel:this.currentRegionLabel(),temperature:this.currentTemperatureText(),
                   rangeLabel:this.currentWeatherRangeText(),mood:this.weatherMoodLabel(),
                   weatherHint:this.currentWeatherHint(),metaLabel:this.currentWeatherMeta(),
-                  rainMetric:this.currentRainMetric(),humidityMetric:this.currentHumidityMetric(),
-                  gustMetric:this.currentGustMetric(),uvMetric:this.currentUvMetric(),
+                  rainMetric:this.homeRain,humidityMetric:this.homeHumidity,
+                  gustMetric:this.homeGust,uvMetric:this.homeUv,
                   surfaceColor:this.weatherHeroColor(),carryLabel:this.carryText(),signalLabel:this.environmentSignalsText(),
                   wardrobeItems:this.wardrobeItems,wardrobeSelections:this.wardrobeSelections,wardrobeMessage:this.wardrobeMessage,
                   outfitDetailsOpen:this.outfitDetailsOpen,alternateOpen:this.alternateOpen,
