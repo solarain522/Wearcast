@@ -31,11 +31,11 @@
 
 在交付环境中运行 `npm test` 和 `npm run check:sync` 通过，包含核心推荐、服务端、Stage5 与 UI 结构合同检查；**没有可用的鸿蒙 SDK / DevEco Studio，故不能声称已经完成 ArkTS 编译或真机运行验证**。工程配置、签名配置和 API 服务地址未修改。打开工程后请优先确认 ArkUI 编译是否通过。
 
-团队工作日志同步记录：[`Wearcast-Plan/23-ui-stage5-refactor-log.md`](../../Wearcast-Plan/23-ui-stage5-refactor-log.md)。
+团队工作日志位于项目外部的历史工作区，未随当前工程文档包提供。
 
 
 ### 2026-11-12 CompileArkTS 修复补记
 
 首次交付的导航 Builder 在 `pages/Index.ets:960` 使用 `_param:unknown`，触发 DevEco Studio 的 `10605008 arkts-no-any-unknown`。已改为 `_param:Object`，并增加 Node 侧源码契约回归断言；不涉及推荐、天气 API 与数据模型调整。此后版本仍须通过本地 DevEco Studio Rebuild 确认 ArkTS 编译状态，不能把 Node 测试通过等同于 HAP 构建通过。
 
-详见 `../../Wearcast-Plan/23-ui-stage5-refactor-log.md` 第七节。
+更详细的团队工作日志位于项目外部的历史工作区，未随当前工程文档包提供。

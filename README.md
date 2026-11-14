@@ -1,76 +1,98 @@
 # Wearcast — 基于天气、行程与真实衣柜的智能穿搭规划
 
-> **项目状态**：课程/原型工程，已实现客户端、纯 TypeScript 分层推荐引擎、天气/地区/空气质量代理与可选衣物图像识别；**尚未提供经过验证的实际舒适度准确率或鸿蒙 4.2 安装兼容性承诺**。
+> **项目定位**：课程/原型工程。应用结合逐小时天气、活动安排、个人冷热偏好与本地电子衣柜，生成出门穿着、随身携带和全天穿脱建议。
 >
-> **本文档版本**：2026-11-14；依据本次 `Wearcast2.zip` 实际源码重新编写。旧版说明已保存在 `docs/archive/README_before_handbook.md`。
+> **当前状态**：已实现 ArkUI 客户端、纯 TypeScript 分层推荐核心、Node 天气/地区/空气质量服务及可选 AI 衣物照片识别。当前工程配置的最低兼容版本为 HarmonyOS API 12；尚未验证 HarmonyOS 4.2 安装兼容性，也没有经过独立实穿实验验证的舒适度准确率。
 
-Wearcast 根据用户所在地区逐小时天气、当天活动安排、冷热偏好及本地电子衣柜，生成**出门穿着、携带衣物、全天穿脱计划**。当数据不足或约束不满足时，应用提供基础推荐或明确标记的上装局部参考，不虚构衣柜中不存在的衣物。
+## 项目功能
 
-## 主要能力
-
-- **天气**：地区搜索/选择、单次定位、当日逐小时与七日预报、气温/体感/湿度/风/阵风/降水/降雪/UV、空气质量、Canvas 趋势图。
-- **行程**：逐时段安排、室内/室外/混合活动、活动强度、着装要求、每日快速添加、时间与中国时区处理。
-- **衣柜**：衣物照片、55 种子类、厚度和内衬、分层角色、保暖/体积/覆盖率/透气性可选属性与可用状态。
-- **推荐**：V2.3 启发式全天分层规划（束搜索）；不具备可执行完整方案时使用基础推荐/局部参考；已有真实衣物可搜索可行备选。
-- **个性化**：实际穿着确认后记录五档冷热感受，身体区域反馈和相近条件下衣物保暖比较，可撤销；数据按实况/演示模式隔离。
-- **辅助**：可选的服务端 AI 衣物照片识别，识别结果必须由用户确认后才能填入表单。
+- **天气服务**：地区搜索与选择、单次定位、逐小时天气、七日预报、空气质量和天气趋势看板。
+- **活动安排**：室内/室外/混合活动、活动强度、时间段编辑与每日快速添加。
+- **电子衣柜**：本地衣物照片、55 种衣物子类、厚度/内衬/保暖/体积/覆盖率等属性及可用状态。
+- **穿搭规划**：分层全天推荐、真实衣物匹配、携带清单、穿脱时间线、可行备选与局部参考。
+- **个性化反馈**：五档冷热反馈、身体区域反馈、衣物相对保暖比较和可撤销的本地校准。
+- **可选 AI 识别**：用户主动选择衣物照片，服务端返回待确认识别结果；未配置视觉模型时不影响手动录入和其他功能。
 
 ## 技术架构
 
 ```mermaid
 flowchart TD
-    U[鸿蒙 ArkUI 客户端] -->|经网络请求| S[Node.js API 服务]
-    S --> W[Open-Meteo 天气与空气质量]
-    S --> V[可选视觉模型服务]
-    U --> L[ArkData Preferences 与本地衣物照片]
-    U --> A[本地 V2.3 推荐/舒适度算法]
-    A --> L
+    UI[HarmonyOS ArkUI 客户端] --> CORE[本地 TypeScript / ArkTS 推荐核心]
+    UI --> STORE[Preferences 与本地衣物照片]
+    UI --> API[Node.js API 服务]
+    API --> WEATHER[Open-Meteo 天气与空气质量]
+    API --> VISION[可选视觉模型服务]
 ```
 
-| 层级 | 核心路径 | 说明 |
+| 层级 | 主要路径 | 职责 |
 |---|---|---|
-| 推荐核心 | `core/` | 单一维护源，纯 TypeScript，可在 Node 测试 |
-| 客户端算法镜像 | `entry/src/main/ets/domain/` | 与 `core/` 内容同步，供 ArkTS 调用 |
-| 客户端 UI | `entry/src/main/ets/pages/`、`components/` | ArkUI 首页、安排、衣柜、天气看板 |
-| 客户端数据 | `entry/src/main/ets/data/` | 天气请求、地区、定位、Preferences、照片 |
-| 服务端 | `server/` | Node 20+ HTTP API、上游规范化、图像识别 |
-| 测试 | `tests/` | Node 单元与契约测试；不替代 DevEco 真机测试 |
-| 详细文档 | [`docs/README.md`](docs/README.md) | 工程、算法、API、部署、开题及答辩导航 |
+| 推荐算法单一维护源 | `core/` | 纯 TypeScript 穿搭规划、舒适度估算、天气适配和个性化逻辑 |
+| ArkTS 算法镜像 | `entry/src/main/ets/domain/` | 与 `core/` 同步，供鸿蒙客户端调用 |
+| UI 与页面 | `entry/src/main/ets/pages/`、`components/` | 首页、安排、衣柜、个人设置和天气看板 |
+| 客户端数据层 | `entry/src/main/ets/data/` | 天气/地区/定位、Preferences、衣物照片与 AI 请求 |
+| 服务端 | `server/` | 天气与空气质量代理、地区目录、可选衣物图像识别 |
+| 测试 | `tests/` | Node 单元、服务端契约和部分客户端源码结构测试 |
 
-## 快速运行
+## 快速开始
 
-要求：**Node.js 20+**、npm；客户端还需要独立安装并配置 **DevEco Studio、目标 HarmonyOS SDK、签名**。
+### 环境要求
+
+- Node.js 20 或更高版本、npm。
+- 客户端开发需要 DevEco Studio、与工程匹配的 HarmonyOS SDK、签名配置和受支持的目标设备。
+
+### 安装依赖与运行测试
 
 ```bash
 npm install
 npm run check:sync
 npm test
+```
+
+### 启动本地服务端
+
+```bash
 npm run server
 ```
 
-服务端默认监听 `http://localhost:8787`，本机验证：
+服务默认监听 `http://localhost:8787`。可检查：
 
 ```bash
 curl http://localhost:8787/health
 curl 'http://localhost:8787/v1/regions/search?q=%E8%A5%BF%E5%AE%89'
 ```
 
-客户端 `entry/src/main/ets/data/WeatherClient.ets` 当前配置 `API_BASE_URL = 'https://wearcast-weather.onrender.com'`。联网验收前，应确认该域名属于团队可控制且部署了**当前版本**的 API 服务，不要将本机 `localhost` 直接用于手机请求。服务端 AI 功能需额外设置 `ARK_API_KEY`、`ARK_VISION_MODEL`，仅存放在服务端；没有设置时其余能力仍可工作。
+手机端不能把 `localhost` 当作电脑服务地址；联网验收应使用设备可访问的 HTTPS 服务地址。当前客户端默认 API 地址位于 `entry/src/main/ets/data/WeatherClient.ets`，部署前应确认其指向团队维护且部署了当前版本服务端的环境。
 
-## 测试记录与边界
+### 可选 AI 识别配置
 
-在本文档生成环境（Node v22.16.0）运行 `npm test`，**180/180 项测试通过**；`npm run check:sync` 通过。初次运行时两组测试因压缩包未安装本地 TypeScript 包而无法启动；补齐可解析的 TypeScript 依赖后成功重跑，完整命令与证据见 [`docs/handbook/13-testing.md`](docs/handbook/13-testing.md)。
+视觉模型密钥只配置在服务端环境变量中：
 
-**尚未在本环境验证：** DevEco Studio 实际 ArkTS 编译、HAP 签名与安装、真机布局、联网服务可用性、真实人体穿着数据效果、服务端正式生产鉴权。当前 `build-profile.json5` 的最低兼容配置为 `5.0.0(12)`，不能据此宣称支持 HarmonyOS 4.2。
+```bash
+ARK_API_KEY=你的服务端密钥
+ARK_VISION_MODEL=已开通的视觉模型标识
+```
 
-> **科学表述边界**：算法保暖量和热舒适输出是**经验相对分数**，不是 clo、PMV、PPD 或实测人体热舒适概率；束搜索得到的是有限候选下的启发式可行方案，不能证明全局最优。
+不得将密钥写入客户端、提交到仓库或放入截图。公开部署前还需补齐正式用户鉴权、跨实例配额与隐私告知。
 
-## 从这里开始读
+## 测试与验证边界
 
-- 开发接手：[架构](docs/handbook/02-architecture.md) → [模块索引](docs/handbook/03-source-map.md) → [本地部署](docs/handbook/12-build-and-deploy.md)
-- 推荐算法：[算法设计](docs/handbook/06-planner-algorithm.md) → [天气增强](docs/handbook/07-weather-adaptation.md) → [反馈校准](docs/handbook/08-wardrobe-personalization.md)
-- 开题与答辩：[开题材料](docs/academic/01-proposal-material.md) → [答辩 PPT 大纲](docs/academic/02-defense-outline.md) → [实验设计](docs/academic/04-evaluation-plan.md)
+文档重建时，在 Node v22.16.0 环境执行 `npm test` 得到 **180/180 项通过**，`npm run check:sync` 通过。测试详情和手工验收矩阵见 [`docs/verification/TEST_SUMMARY.md`](docs/verification/TEST_SUMMARY.md) 与 [`docs/handbook/13-testing.md`](docs/handbook/13-testing.md)。
 
-## 工程历史
+上述结果不等于 DevEco ArkTS 编译、HAP 签名/安装、真实设备 UI、线上服务可用、AI 模型调用或真实实穿效果已经验证。本工程 `build-profile.json5` 当前最低兼容配置为 `5.0.0(12)`，不得据此宣称支持 HarmonyOS 4.2。
 
-`docs/integration/` 与 `docs/UI_*`、`docs/STAGE5_*` 包含历次迭代记录；它们是**历史记录**而非当前状态唯一依据。本文档和 `docs/handbook/` 以本次实际源码为准。
+## 算法表述边界
+
+推荐核心采用启发式候选筛选与有限宽度束搜索，输出的是给定输入和约束下的可行方案，不构成全局最优证明。衣物保暖与身体区域舒适度为项目内部经验相对分数，不等同于 clo、PMV、PPD 或经过人体实验标定的舒适概率。
+
+## 文档入口
+
+- **全部工程文档导航**：[`docs/README.md`](docs/README.md)
+- **系统架构**：[`docs/handbook/02-architecture.md`](docs/handbook/02-architecture.md)
+- **源码维护入口**：[`docs/handbook/03-source-map.md`](docs/handbook/03-source-map.md)
+- **推荐算法说明**：[`docs/handbook/06-planner-algorithm.md`](docs/handbook/06-planner-algorithm.md)
+- **天气适配**：[`docs/handbook/07-weather-adaptation.md`](docs/handbook/07-weather-adaptation.md)
+- **部署与兼容性**：[`docs/handbook/12-build-and-deploy.md`](docs/handbook/12-build-and-deploy.md)
+
+## 文档与项目目录约定
+
+项目根目录只保留本 `README.md` 作为项目总入口。工程手册、运维手册、附录、测试摘要和历史记录统一放在 `docs/`；历史规划与阶段记录位于 `docs/archive/`，不作为当前实现状态的唯一依据。

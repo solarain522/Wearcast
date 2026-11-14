@@ -20,7 +20,7 @@
 | `cloud_cover`、`is_day`、`uv_index` | `cloudCoverPct`、`isDay`、`uvIndex` | 定性日照与高 UV 提示 |
 | `visibility`、`dew_point_2m` | `visibilityM`、`dewPointC` | 展示及扩展属性 |
 
-服务器还返回七天 `DailyWeather` 摘要和独立的 `AirQualityEnvelope`。详情见 `server/adapter.mjs`、`core/models.ts`。
+服务器还返回七天 `DailyWeather` 摘要和独立的 `AirQualityEnvelope`。空气质量（US AQI、PM2.5、PM10、NO₂、O₃）用于户外环境提示，不直接改变保暖厚度。详情见 `server/adapter.mjs`、`core/models.ts`。
 
 ## 3. 关键数据处理
 
@@ -44,6 +44,7 @@
 - `WeatherTrendChart.ets`：Canvas 自绘温度曲线、最高/最低值参考虚线、蓝色降水柱；**降水柱上不再堆叠数字标签**，详细降水量通过其他字段查看。
 - `WeatherHero.ets`：首页天气摘要和关键补充指标；缺失时显示缺失标记，不应假造 0。
 - 页面导航栏置于滚动内容之外，避免下滑时找不到返回操作。
+- 未来七天的穿衣趋势只由天气数据驱动，不包含用户尚未创建的未来行程，不应称为完整日程推荐。
 
 ## 6. 缓存和故障策略
 
@@ -57,4 +58,4 @@
 - `GET /v1/forecast?cityId=...`
 - `GET /v1/air-quality?cityId=...`
 
-示例文件：`examples/stage5-forecast-response.json`、`examples/stage5-air-quality-response.json`。这些是演示契约，不代表线上当日数据。
+历史接口响应样本见 [weather.json](../archive/verification-artifacts/api-snapshots/2026-11/weather.json) 与 [forecast.json](../archive/verification-artifacts/api-snapshots/2026-11/forecast.json)；这些样本只用于追溯，不代表当前线上当日数据。

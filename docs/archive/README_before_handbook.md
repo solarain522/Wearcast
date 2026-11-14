@@ -1,6 +1,6 @@
-**Stage 5 修复版** · 先阅读 [修复说明、部署步骤与本次测试记录](STAGE5-FIXES.md)。
+**Stage 5 修复版** · 先阅读 [天气服务部署与维护说明](../operations/weather-service-maintenance.md)。
 
-> **第三阶段地区升级（待设备验收）**：本工程在原 v0.1.0 基础上增加了全国地区目录接口、地区搜索与选择、Location Kit 单次定位入口。地区目录须使用 `npm run build:regions` 生成 `server/regions.json` 后再部署；未生成时保留六城市回退。完整操作和测试限制请阅读 [STAGE3-REGIONS.md](STAGE3-REGIONS.md)。原下方 v0.1.0 说明和测试记录为历史基线。
+> **第三阶段地区升级（待设备验收）**：本工程在原 v0.1.0 基础上增加了全国地区目录接口、地区搜索与选择、Location Kit 单次定位入口。地区目录须使用 `npm run build:regions` 生成 `server/regions.json` 后再部署；未生成时保留六城市回退。完整操作和测试限制请阅读 [地区目录与定位说明](../operations/region-catalog.md)。原下方 v0.1.0 说明和测试记录为历史基线。
 
 # Wearcast · 鸿蒙天气与行程驱动穿衣规划应用
 

@@ -1,8 +1,0 @@
-Wearcast Weather Intelligence Stage 5
-2026-10-30
-
-npm test: 46/46 passed
-npm run check:sync: ArkTS domain copies match core TypeScript sources
-npm run build:core: passed
-
-See TEST_REPORT.md and STAGE5_WEATHER_INTELLIGENCE.md for scope and DevEco/deployment limitations.

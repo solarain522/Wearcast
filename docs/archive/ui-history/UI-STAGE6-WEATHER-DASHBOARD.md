@@ -50,4 +50,4 @@
 
 ## 团队日志
 
-完整设计取舍、改动清单、验收与风险同步记录在 [`../../Wearcast-Plan/24-ui-stage6-weather-dashboard.md`](../../Wearcast-Plan/24-ui-stage6-weather-dashboard.md)。
+完整设计取舍、改动清单与验收记录位于项目外部的历史工作区，未随当前工程文档包提供。

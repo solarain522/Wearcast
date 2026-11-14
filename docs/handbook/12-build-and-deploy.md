@@ -35,6 +35,8 @@ npm run build:regions
 
 地区数据脚本实际参数与输出应依据 `scripts/build-regions.mjs`；不要删除运行服务依赖的 `server/regions.json`。
 
+地区数据生成、搜索和单次定位的操作步骤见 [全国地区目录维护手册](../operations/region-catalog.md)；天气服务上游、缓存和部署排查见 [天气服务维护手册](../operations/weather-service-maintenance.md)。
+
 ## 3. 可选视觉模型服务
 
 仅在服务器设置：
