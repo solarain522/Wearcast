@@ -109,7 +109,7 @@ export async function recognizeGarment(imageUrl, fetcher=fetch, requestId='unkno
   let timedOut=false;
   let diagnosticLogged=false;
   const startedAt=Date.now();
-  const timer=setTimeout(()=>{timedOut=true;controller.abort();},18000);
+  const timer=setTimeout(()=>{timedOut=true;controller.abort();},45000);
   const prompt="识别图片中最主要的一件衣物，输出严格 JSON。字段：name、category、warmth、color、subtypeId、note、materialAppearance、sleeveLength、neckline、pattern、fit、garmentLength、warmthUnits、bulk、breathability、armCoverage、legCoverage、footCoverage。category只能是 top/outer/bottom/shoes/accessory；warmth只能是 薄款/适中/厚款。subtypeId必须从下列标签 ID 中选择，且必须与 category 对应；无法确定时返回空字符串。标签：tank=背心；thermal_top=保暖内衣上衣；tshirt=短袖 T 恤；long_tee=长袖 T 恤；polo=Polo 衫；shirt=衬衫；blouse=薄款女式上衣；sport_top=运动速干上衣；knit_top=针织上衣；sweater=毛衣；turtleneck=高领毛衣；sweatshirt=圆领卫衣；hoodie=连帽卫衣；half_zip_top=半拉链运动上衣；fleece_top=抓绒上衣；hardshell_jacket=硬壳冲锋衣；softshell_jacket=软壳冲锋衣；three_in_one_jacket=三合一冲锋衣；raincoat=雨衣 / 雨披；windbreaker=轻薄防风衣；sun_protection_jacket=防晒衣；trench=风衣；light_jacket=休闲薄夹克；denim_jacket=牛仔外套；leather_jacket=皮夹克 / 皮衣；suede_jacket=麂皮 / 绒面夹克；blazer=西装外套；cardigan=开衫外套；shirt_jacket=衬衫式外套；track_jacket=运动夹克；varsity_jacket=棒球夹克；fleece_jacket=抓绒外套；fleece_vest=抓绒马甲；down_vest=羽绒马甲；padded_vest=棉马甲；light_down_jacket=轻薄羽绒服；down_jacket=常规羽绒服；heavy_down_jacket=厚款 / 长款羽绒服；padded_jacket=棉服；parka=派克大衣；ski_jacket=滑雪服上衣；wool_coat=毛呢大衣；cashmere_coat=羊绒 / 羊毛大衣；long_coat=长款呢大衣；long_down_coat=长款羽绒大衣；rain_jacket=雨衣 / 冲锋衣（旧分类）；shorts=短裤；bermuda=五分裤；jeans=牛仔长裤；dress_pants=西装裤 / 正装裤；chinos=休闲棉质长裤；linen_pants=亚麻长裤；sweatpants=卫裤 / 棉运动裤；joggers=束脚运动裤；running_pants=轻薄运动长裤；cargo=工装裤；corduroy=灯芯绒长裤；wide_pants=阔腿裤；leggings=打底裤（外穿）；thermal_leggings=秋裤 / 保暖内搭；fleece_pants=抓绒长裤；softshell_pants=软壳裤；shell_pants=硬壳裤 / 雨裤；padded_pants=棉裤 / 滑雪保暖裤；ski_pants=滑雪裤；short_skirt=短裙；long_skirt=长裙；pleated_skirt=百褶裙；denim_skirt=牛仔裙；culottes=阔腿短裤 / 裙裤；sandals=凉鞋；slippers=拖鞋 / 凉拖；canvas_shoes=帆布鞋；sneakers=休闲运动鞋；high_top_sneakers=高帮运动鞋；running_shoes=跑步鞋；hiking_shoes=徒步鞋；trail_shoes=越野跑鞋；hiking_boots=登山靴；leather_shoes=正装皮鞋；loafers=乐福鞋；oxford_shoes=牛津鞋 / 德比鞋；flats=平底鞋 / 单鞋；mary_janes=玛丽珍鞋；boots=短靴 / 马丁靴；knee_high_boots=长筒靴；winter_boots=保暖靴；snow_boots=雪地靴；rain_boots=雨靴；scarf=围巾；neck_warmer=脖套 / 围脖；hat=帽子；cap=棒球帽；beanie=针织帽；earmuffs=耳罩；gloves=手套；socks=袜子；umbrella=雨伞。视觉描述字段只写照片中可见的外观特征，不确定时返回空字符串。数值字段均为可选的粗略启发式估计：warmthUnits 与 bulk 范围 0-12，breathability 与各身体区域 coverage 范围 0-1；证据不足时返回 null，禁止伪造精确测量。不可根据照片判断真实面料成分、防雨、防风、实际保暖性能或防护等级；materialAppearance 只能描述“看起来像…”的外观。不要输出人脸、身份或地点信息。";
   try {
     let response;
@@ -176,13 +176,16 @@ export async function recognizeGarment(imageUrl, fetcher=fetch, requestId='unkno
     return suggestion;
   } catch(error) {
     if(!diagnosticLogged) {
+      const timeout=timedOut||error?.name==='AbortError';
       console.error('[GarmentVision]',{
-        event:'response_processing_error',
+        event:timeout?'upstream_timeout':'response_processing_error',
         requestId:redactDiagnostic(requestId,100),
         elapsedMs:Date.now()-startedAt,
         errorName:redactDiagnostic(error?.name??'Error',60),
         errorMessage:redactDiagnostic(error?.message??'')
       });
+      diagnosticLogged=true;
+      if(timeout)throw new Error('UPSTREAM_TIMEOUT');
     }
     throw error;
   } finally {clearTimeout(timer);}
