@@ -2,6 +2,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { API_BASE_URL } from './WeatherClient';
+import { findGarmentSubtype } from '../domain/garment-catalog';
 
 /** AI suggestions are never authoritative garment measurements. */
 export interface GarmentVisionSuggestion {
@@ -11,6 +12,18 @@ export interface GarmentVisionSuggestion {
   color: string;
   subtypeId: string;
   note: string;
+  materialAppearance?: string;
+  sleeveLength?: string;
+  neckline?: string;
+  pattern?: string;
+  fit?: string;
+  garmentLength?: string;
+  warmthUnits?: number;
+  bulk?: number;
+  breathability?: number;
+  armCoverage?: number;
+  legCoverage?: number;
+  footCoverage?: number;
 }
 interface VisionError {
   code?: string;
@@ -65,6 +78,15 @@ export class GarmentVisionClient {
       if (!result || !result.name || !['top','outer','bottom','shoes','accessory'].includes(result.category)) {
         throw new Error('无法可靠识别这件衣物，请手动填写');
       }
+      const bounded = (value: number | undefined, max: number): number | undefined =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max ? value : undefined;
+      if (result.subtypeId && !findGarmentSubtype(result.subtypeId, result.category)) result.subtypeId = '';
+      result.warmthUnits = bounded(result.warmthUnits, 12);
+      result.bulk = bounded(result.bulk, 12);
+      result.breathability = bounded(result.breathability, 1);
+      result.armCoverage = bounded(result.armCoverage, 1);
+      result.legCoverage = bounded(result.legCoverage, 1);
+      result.footCoverage = bounded(result.footCoverage, 1);
       return result;
     } finally { request.destroy(); }
   }

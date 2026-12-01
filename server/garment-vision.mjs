@@ -7,6 +7,7 @@ const visionWindows = new Map();
 let inFlight = 0;
 const CATEGORIES = new Set(['top','outer','bottom','shoes','accessory']);
 const WARMTH = new Set(['薄款','适中','厚款']);
+const GARMENT_SUBTYPE_CATEGORIES = new Map([["tank","top"],["thermal_top","top"],["tshirt","top"],["long_tee","top"],["polo","top"],["shirt","top"],["blouse","top"],["sport_top","top"],["knit_top","top"],["sweater","top"],["turtleneck","top"],["sweatshirt","top"],["hoodie","top"],["half_zip_top","top"],["fleece_top","top"],["hardshell_jacket","outer"],["softshell_jacket","outer"],["three_in_one_jacket","outer"],["raincoat","outer"],["windbreaker","outer"],["sun_protection_jacket","outer"],["trench","outer"],["light_jacket","outer"],["denim_jacket","outer"],["leather_jacket","outer"],["suede_jacket","outer"],["blazer","outer"],["cardigan","outer"],["shirt_jacket","outer"],["track_jacket","outer"],["varsity_jacket","outer"],["fleece_jacket","outer"],["fleece_vest","outer"],["down_vest","outer"],["padded_vest","outer"],["light_down_jacket","outer"],["down_jacket","outer"],["heavy_down_jacket","outer"],["padded_jacket","outer"],["parka","outer"],["ski_jacket","outer"],["wool_coat","outer"],["cashmere_coat","outer"],["long_coat","outer"],["long_down_coat","outer"],["rain_jacket","outer"],["shorts","bottom"],["bermuda","bottom"],["jeans","bottom"],["dress_pants","bottom"],["chinos","bottom"],["linen_pants","bottom"],["sweatpants","bottom"],["joggers","bottom"],["running_pants","bottom"],["cargo","bottom"],["corduroy","bottom"],["wide_pants","bottom"],["leggings","bottom"],["thermal_leggings","bottom"],["fleece_pants","bottom"],["softshell_pants","bottom"],["shell_pants","bottom"],["padded_pants","bottom"],["ski_pants","bottom"],["short_skirt","bottom"],["long_skirt","bottom"],["pleated_skirt","bottom"],["denim_skirt","bottom"],["culottes","bottom"],["sandals","shoes"],["slippers","shoes"],["canvas_shoes","shoes"],["sneakers","shoes"],["high_top_sneakers","shoes"],["running_shoes","shoes"],["hiking_shoes","shoes"],["trail_shoes","shoes"],["hiking_boots","shoes"],["leather_shoes","shoes"],["loafers","shoes"],["oxford_shoes","shoes"],["flats","shoes"],["mary_janes","shoes"],["boots","shoes"],["knee_high_boots","shoes"],["winter_boots","shoes"],["snow_boots","shoes"],["rain_boots","shoes"],["scarf","accessory"],["neck_warmer","accessory"],["hat","accessory"],["cap","accessory"],["beanie","accessory"],["earmuffs","accessory"],["gloves","accessory"],["socks","accessory"],["umbrella","accessory"]]);
 
 export function visionEnabled() {
   return Boolean(process.env.ARK_API_KEY && process.env.ARK_VISION_MODEL);
@@ -18,13 +19,26 @@ export function normalizeGarmentSuggestion(raw) {
   if (!raw || typeof raw !== 'object' || !CATEGORIES.has(raw.category)) return null;
   const name=safeText(raw.name,60);
   if (!name) return null;
+  const bounded=(value,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=max?value:undefined;
   return {
     name,
     category:raw.category,
     warmth:WARMTH.has(raw.warmth)?raw.warmth:'适中',
     color:safeText(raw.color,30),
-    subtypeId:safeText(raw.subtypeId,50),
-    note:safeText(raw.note,140)
+    subtypeId:GARMENT_SUBTYPE_CATEGORIES.get(safeText(raw.subtypeId,50))===raw.category?safeText(raw.subtypeId,50):'',
+    note:safeText(raw.note,140),
+    materialAppearance:safeText(raw.materialAppearance,40),
+    sleeveLength:safeText(raw.sleeveLength,20),
+    neckline:safeText(raw.neckline,30),
+    pattern:safeText(raw.pattern,30),
+    fit:safeText(raw.fit,30),
+    garmentLength:safeText(raw.garmentLength,30),
+    warmthUnits:bounded(raw.warmthUnits,12),
+    bulk:bounded(raw.bulk,12),
+    breathability:bounded(raw.breathability,1),
+    armCoverage:bounded(raw.armCoverage,1),
+    legCoverage:bounded(raw.legCoverage,1),
+    footCoverage:bounded(raw.footCoverage,1)
   };
 }
 export function parseImageDataUrl(url) {
@@ -71,12 +85,12 @@ export async function recognizeGarment(imageUrl, fetcher=fetch) {
   if(!visionEnabled())throw new Error('VISION_NOT_CONFIGURED');
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),18000);
-  const prompt='识别图片中最主要的一件衣物，输出严格 JSON，字段 name、category、warmth、color、subtypeId、note。category只能是 top/outer/bottom/shoes/accessory，warmth只能是 薄款/适中/厚款；subtypeId若不能可靠判断返回空字符串。照片不可确认防雨、防风、实际保暖参数，不要猜测这些属性。不要输出人脸、身份或地点信息。';
+  const prompt="识别图片中最主要的一件衣物，输出严格 JSON。字段：name、category、warmth、color、subtypeId、note、materialAppearance、sleeveLength、neckline、pattern、fit、garmentLength、warmthUnits、bulk、breathability、armCoverage、legCoverage、footCoverage。category只能是 top/outer/bottom/shoes/accessory；warmth只能是 薄款/适中/厚款。subtypeId必须从下列标签 ID 中选择，且必须与 category 对应；无法确定时返回空字符串。标签：tank=背心；thermal_top=保暖内衣上衣；tshirt=短袖 T 恤；long_tee=长袖 T 恤；polo=Polo 衫；shirt=衬衫；blouse=薄款女式上衣；sport_top=运动速干上衣；knit_top=针织上衣；sweater=毛衣；turtleneck=高领毛衣；sweatshirt=圆领卫衣；hoodie=连帽卫衣；half_zip_top=半拉链运动上衣；fleece_top=抓绒上衣；hardshell_jacket=硬壳冲锋衣；softshell_jacket=软壳冲锋衣；three_in_one_jacket=三合一冲锋衣；raincoat=雨衣 / 雨披；windbreaker=轻薄防风衣；sun_protection_jacket=防晒衣；trench=风衣；light_jacket=休闲薄夹克；denim_jacket=牛仔外套；leather_jacket=皮夹克 / 皮衣；suede_jacket=麂皮 / 绒面夹克；blazer=西装外套；cardigan=开衫外套；shirt_jacket=衬衫式外套；track_jacket=运动夹克；varsity_jacket=棒球夹克；fleece_jacket=抓绒外套；fleece_vest=抓绒马甲；down_vest=羽绒马甲；padded_vest=棉马甲；light_down_jacket=轻薄羽绒服；down_jacket=常规羽绒服；heavy_down_jacket=厚款 / 长款羽绒服；padded_jacket=棉服；parka=派克大衣；ski_jacket=滑雪服上衣；wool_coat=毛呢大衣；cashmere_coat=羊绒 / 羊毛大衣；long_coat=长款呢大衣；long_down_coat=长款羽绒大衣；rain_jacket=雨衣 / 冲锋衣（旧分类）；shorts=短裤；bermuda=五分裤；jeans=牛仔长裤；dress_pants=西装裤 / 正装裤；chinos=休闲棉质长裤；linen_pants=亚麻长裤；sweatpants=卫裤 / 棉运动裤；joggers=束脚运动裤；running_pants=轻薄运动长裤；cargo=工装裤；corduroy=灯芯绒长裤；wide_pants=阔腿裤；leggings=打底裤（外穿）；thermal_leggings=秋裤 / 保暖内搭；fleece_pants=抓绒长裤；softshell_pants=软壳裤；shell_pants=硬壳裤 / 雨裤；padded_pants=棉裤 / 滑雪保暖裤；ski_pants=滑雪裤；short_skirt=短裙；long_skirt=长裙；pleated_skirt=百褶裙；denim_skirt=牛仔裙；culottes=阔腿短裤 / 裙裤；sandals=凉鞋；slippers=拖鞋 / 凉拖；canvas_shoes=帆布鞋；sneakers=休闲运动鞋；high_top_sneakers=高帮运动鞋；running_shoes=跑步鞋；hiking_shoes=徒步鞋；trail_shoes=越野跑鞋；hiking_boots=登山靴；leather_shoes=正装皮鞋；loafers=乐福鞋；oxford_shoes=牛津鞋 / 德比鞋；flats=平底鞋 / 单鞋；mary_janes=玛丽珍鞋；boots=短靴 / 马丁靴；knee_high_boots=长筒靴；winter_boots=保暖靴；snow_boots=雪地靴；rain_boots=雨靴；scarf=围巾；neck_warmer=脖套 / 围脖；hat=帽子；cap=棒球帽；beanie=针织帽；earmuffs=耳罩；gloves=手套；socks=袜子；umbrella=雨伞。视觉描述字段只写照片中可见的外观特征，不确定时返回空字符串。数值字段均为可选的粗略启发式估计：warmthUnits 与 bulk 范围 0-12，breathability 与各身体区域 coverage 范围 0-1；证据不足时返回 null，禁止伪造精确测量。不可根据照片判断真实面料成分、防雨、防风、实际保暖性能或防护等级；materialAppearance 只能描述“看起来像…”的外观。不要输出人脸、身份或地点信息。";
   try {
     const response=await fetcher('https://ark.cn-beijing.volces.com/api/v3/chat/completions',{
       method:'POST',redirect:'error',signal:controller.signal,
       headers:{'Authorization':'Bearer '+process.env.ARK_API_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({model:process.env.ARK_VISION_MODEL,temperature:0.1,max_tokens:400,
+      body:JSON.stringify({model:process.env.ARK_VISION_MODEL,temperature:0.1,max_tokens:650,
         messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:imageUrl}}]}]})
     });
     if(!response.ok)throw new Error('UPSTREAM_UNAVAILABLE');

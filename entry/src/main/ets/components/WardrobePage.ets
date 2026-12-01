@@ -11,7 +11,7 @@ import { GarmentVisionClient, GarmentVisionSuggestion } from '../data/GarmentVis
 import { GarmentComparison } from '../domain/layered-types';
 import { PageHeader } from './common/PageHeader';
 import { SectionHeader } from './common/SectionHeader';
-import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel } from '../domain/garment-catalog';
+import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel, garmentSubtypeGroups, GarmentSubtypeGroup } from '../domain/garment-catalog';
 import { WARDROBE_ROLE_CHOICES, WardrobeRoleChoice, prepareWardrobeForV2 } from '../domain/wardrobe-v2';
 import { LayerRole } from '../domain/layered-types';
 import {
@@ -247,7 +247,25 @@ export struct WardrobePage {
       item.id === result.subtypeId && item.category === result.category)) {
       this.draftSubtypeId = result.subtypeId;
     }
-    if (!this.draftNote.trim() && result.note) this.draftNote = result.note;
+    const visualParts = [
+      result.materialAppearance ? '外观材质：' + result.materialAppearance : '',
+      result.sleeveLength ? '袖长：' + result.sleeveLength : '',
+      result.neckline ? '领型：' + result.neckline : '',
+      result.pattern ? '图案：' + result.pattern : '',
+      result.fit ? '版型：' + result.fit : '',
+      result.garmentLength ? '衣长：' + result.garmentLength : ''
+    ].filter((value: string) => value !== '');
+    const noteParts = [this.draftNote.trim(), result.note, visualParts.join('；')].filter((value: string) => value !== '');
+    this.draftNote = noteParts.join('；').slice(0, 140);
+    if (result.warmthUnits !== undefined) this.draftWarmthUnits = String(result.warmthUnits);
+    if (result.bulk !== undefined) this.draftBulk = String(result.bulk);
+    if (result.breathability !== undefined) this.draftBreathability = String(result.breathability);
+    if (result.armCoverage !== undefined) this.draftArmCoverage = String(result.armCoverage);
+    if (result.legCoverage !== undefined) this.draftLegCoverage = String(result.legCoverage);
+    if (result.footCoverage !== undefined) this.draftFootCoverage = String(result.footCoverage);
+    this.showV2Advanced = visualParts.length > 0 || result.warmthUnits !== undefined ||
+      result.bulk !== undefined || result.breathability !== undefined ||
+      result.armCoverage !== undefined || result.legCoverage !== undefined || result.footCoverage !== undefined;
     // Never infer windproof / rainproof / shoe rain readiness from a photo.
     this.visionSuggestion = null;
     this.message = 'AI 信息已填入表单，请核对后手动保存';
@@ -391,7 +409,25 @@ export struct WardrobePage {
             Text(this.visionSuggestion.name + ' · ' + wardrobeCategoryLabel(this.visionSuggestion.category) +
               ' · ' + this.visionSuggestion.warmth + (this.visionSuggestion.color ? ' · ' + this.visionSuggestion.color : ''))
               .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT).width('100%')
-            Text('类别、厚度和颜色可能识别不准；防雨、防风等参数必须自行确认。')
+            Text([
+              this.visionSuggestion.materialAppearance ? '外观材质：' + this.visionSuggestion.materialAppearance : '',
+              this.visionSuggestion.sleeveLength ? '袖长：' + this.visionSuggestion.sleeveLength : '',
+              this.visionSuggestion.neckline ? '领型：' + this.visionSuggestion.neckline : '',
+              this.visionSuggestion.pattern ? '图案：' + this.visionSuggestion.pattern : '',
+              this.visionSuggestion.fit ? '版型：' + this.visionSuggestion.fit : '',
+              this.visionSuggestion.garmentLength ? '衣长：' + this.visionSuggestion.garmentLength : ''
+            ].filter((value: string) => value !== '').join(' · ') || '暂无更多可靠的外观特征')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+            Text([
+              this.visionSuggestion.warmthUnits !== undefined ? '相对保暖量 ' + this.visionSuggestion.warmthUnits : '',
+              this.visionSuggestion.bulk !== undefined ? '体积 ' + this.visionSuggestion.bulk : '',
+              this.visionSuggestion.breathability !== undefined ? '透气 ' + this.visionSuggestion.breathability : '',
+              this.visionSuggestion.armCoverage !== undefined ? '手臂覆盖 ' + this.visionSuggestion.armCoverage : '',
+              this.visionSuggestion.legCoverage !== undefined ? '腿部覆盖 ' + this.visionSuggestion.legCoverage : '',
+              this.visionSuggestion.footCoverage !== undefined ? '足部覆盖 ' + this.visionSuggestion.footCoverage : ''
+            ].filter((value: string) => value !== '').join(' · ') || '暂未给出可靠数值估计')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+            Text('带数值的属性属于粗略估计，需核对；照片无法确认真实面料成分、防风或防雨性能。')
               .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
             Row({space:10}) {
               Button('采纳到表单').layoutWeight(1).height(40).backgroundColor(UI_COLOR_PRIMARY)
@@ -427,12 +463,20 @@ export struct WardrobePage {
         SectionHeader({ title: '分层穿搭属性', hint: '选填；不修改原照片与已有衣物记录' })
         Text('具体款式 · 让算法估计保暖、厚度和覆盖范围')
           .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
-        Flex({ wrap: FlexWrap.Wrap }) {
+        Column({ space: 8 }) {
           ChoiceChip({ label: '暂不细分', selected: this.draftSubtypeId === '', onChoose: () => this.draftSubtypeId = '' })
-          ForEach(GARMENT_SUBTYPES.filter((v: GarmentSubtype) => v.category === this.draftCategory), (subtype: GarmentSubtype) => {
-            ChoiceChip({ label: subtype.label, selected: this.draftSubtypeId === subtype.id,
-              onChoose: () => this.draftSubtypeId = subtype.id })
-          }, (subtype: GarmentSubtype) => subtype.id)
+          ForEach(garmentSubtypeGroups(this.draftCategory), (group: GarmentSubtypeGroup) => {
+            Column({ space: 5 }) {
+              Text(group.label).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(group.items.filter((subtype: GarmentSubtype) => subtype.legacy !== true),
+                  (subtype: GarmentSubtype) => {
+                    ChoiceChip({ label: subtype.label, selected: this.draftSubtypeId === subtype.id,
+                      onChoose: () => this.draftSubtypeId = subtype.id })
+                  }, (subtype: GarmentSubtype) => subtype.id)
+              }.width('100%')
+            }.width('100%')
+          }, (group: GarmentSubtypeGroup) => group.id)
         }.width('100%')
         if (this.draftCategory !== 'shoes' && this.draftCategory !== 'accessory') {
           Text('内衬 / 加绒').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
