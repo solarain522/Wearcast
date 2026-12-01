@@ -90,10 +90,10 @@ test('missing or unavailable shoes produces explicit V1 fallback, not fake items
   assert.equal(planLayeredHome(request(),unavailable).plan,null);
 });
 
-test('home shows V2 card before V1 when plan exists, preserves old feedback for fallback only',()=>{
+test('V4 template recommendation is primary; V2 card is only a pre-recommendation fallback',()=>{
   const today=readFileSync(new URL('../entry/src/main/ets/components/today/TodayOverview.ets',import.meta.url),'utf8');
   const page=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8');
-  assert.ok(today.includes('if(this.layeredPlan!==null)'));
+  assert.ok(today.includes('if(this.layeredPlan!==null && this.current===null)'));
   assert.ok(today.includes('this.layeredPlan===null && this.feedbackOptions.length>0'));
   assert.ok(page.includes('planLayeredHome(req,this.wardrobeItems,this.homeForecast(),this.v2Personalization)'));
   assert.ok(page.includes('this.refreshLayeredPlan(w)'));
