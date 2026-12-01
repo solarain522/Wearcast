@@ -100,11 +100,11 @@ test('same V1 saved wardrobe passes through the actual scene adapter and V2 plan
   assert.ok(res.plan.timeline.every(scene=>scene.wornIds.every(id=>saved.some(item=>item.id===id))));
 });
 
-test('no future scene or mixed environment returns no plan rather than faking a schedule',()=>{
+test('mixed environment uses conservative whole-segment outdoor weather without inventing transition times',()=>{
   const req=request();req.itinerary.segments[0].environment='mixed';
   const res=planFromLocalWardrobe(req,wardrobe());
-  assert.equal(res.plan,null);
-  assert.ok(res.warnings.some(w=>w.includes('混合')));
+  assert.ok(res.plan);
+  assert.ok(res.warnings.some(w=>w.includes('按整个时段的室外天气保守估计')));
 });
 
 test('v1 match does not surface garments marked unavailable',()=>{
