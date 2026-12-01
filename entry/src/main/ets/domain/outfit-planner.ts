@@ -117,6 +117,12 @@ export function chooseCatalog(items:LayerGarment[],requiredIds:string[]=[],scene
   }
   return {catalog:selected.sort(layerCompare),truncated:selected.length<pool.length};
 }
+function sceneLayeringCompatible(items:LayerGarment[],scene:PlanScene,zone:Zone):boolean {
+  if(zone!=='upper'||scene.temperatureC===null||scene.temperatureC>=10)return true;
+  const hasBase=items.some(g=>g.role==='skin'||g.role==='base');
+  const hasInsulation=items.some(g=>g.role==='mid'||g.role==='insulation');
+  return hasBase&&hasInsulation;
+}
 function zoneStates(catalog:LayerGarment[],scene:PlanScene,preference:PlanRequest['preference'],
   zone:Zone,limit:number):number[] {
   const indices:number[]=[];
@@ -126,7 +132,7 @@ function zoneStates(catalog:LayerGarment[],scene:PlanScene,preference:PlanReques
     let mask=0;
     for(let k=0;k<indices.length;k++) if(sub&(1<<k)) mask|=(1<<indices[k]);
     const items=bits(mask,catalog);
-    if(!compatibleZone(items,zone)) continue;
+    if(!compatibleZone(items,zone)||!sceneLayeringCompatible(items,scene,zone)) continue;
     const score=assessComfort(scene,preference,items);
     let value=zone==='upper' ? score.regionalDiscomfort.torso*0.7 + score.regionalDiscomfort.arms*0.3 + score.heatBurdenPenalty :
       zone==='lower' ? score.regionalDiscomfort.legs : score.regionalDiscomfort.feet;
@@ -259,7 +265,16 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
   // Durations weight accumulated discomfort. Peak exposure retains its own priority.
   const hours=scenes.map(s=>Math.max(0.10,(Date.parse(s.end)-Date.parse(s.start))/3600000));
   const allStates=scenes.map(s=>possibleStates(s,request.preference,catalog));
-  if(allStates.some(states=>states.length===0)) return noPlan(['没有可穿的分层组合，检查衣物尺寸、版型或叠穿角色']);
+  if(allStates.some(states=>states.length===0)) {
+    if(scenes.some(s=>s.temperatureC!==null&&s.temperatureC<10) &&
+      (!catalog.some(g=>g.zone==='upper'&&(g.role==='skin'||g.role==='base')) ||
+       !catalog.some(g=>g.zone==='upper'&&(g.role==='mid'||g.role==='insulation'))))
+      return noPlan(['低温场景缺少完整上半身分层：需要基础层（贴身层）和保暖中间层或保暖层']);
+    if(catalog.some(g=>g.zone==='lower'&&g.role==='lowerBase')&&
+      !catalog.some(g=>g.zone==='lower'&&(g.role==='lowerOuter'||g.role==='lowerShell')))
+      return noPlan(['衣柜缺少可外穿下装：秋裤或保暖内搭不能单独作为完整裤装']);
+    return noPlan(['没有可穿的分层组合，检查衣物尺寸、版型或叠穿角色']);
+  }
   let beam:BeamNode[]=[];
   for(const state of allStates[0]) {
     const kit=state.mask;
@@ -302,6 +317,19 @@ export function planLayeredOutfit(request:PlanRequest):LayeredOutfitPlan {
   eligible.sort((a,b)=>a.cost-b.cost||a.actions-b.actions||a.kit-b.kit);
   if(eligible.length===0) return noPlan(['指定保留衣物与全天舒适、穿脱或容量约束无法同时满足']);
   const winner=eligible[0];
+  const severeRegions:string[]=[];
+  for(const state of winner.states) {
+    const balance=state.comfort.regionalWarmthBalance;
+    const discomfort=state.comfort.regionalDiscomfort;
+    for(const region of ['torso','arms','legs','feet'] as const) {
+      if(balance[region]<0&&discomfort[region]>=3.5)
+        severeRegions.push(region==='torso'?'躯干':region==='arms'?'手臂':region==='legs'?'腿部':'脚部');
+    }
+  }
+  if(severeRegions.length>0) {
+    return noPlan(['当前衣柜无法满足部分场景的最低保暖需求，局部保暖缺口较大：'+
+      Array.from(new Set(severeRegions)).join('、')+'；请补充对应保暖衣物后重新规划']);
+  }
   const timeline:PlannedScene[]=[];
   for(let i=0;i<scenes.length;i++) {
     const scene=scenes[i],state=winner.states[i];

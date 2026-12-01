@@ -136,11 +136,14 @@ function candidateOutfits(exclusions:string[], needs:Need[], goal:string):Candid
       if(!t.outer && outer) continue;
       const footwearVariants=needRainShell?['rainSuitableShoes']:['closedShoes'];
       for(let z=0;z<footwearVariants.length;z++) {
-        const ids=[t.base,t.bottom,footwearVariants[z]];
+        const baseIds=formal?['longSleeve']:(t.baseLayers||[t.base]);
+        const bottomIds=t.bottomLayers||[t.bottom];
+        const ids=baseIds.concat(bottomIds,[footwearVariants[z]]);
         if(outer) ids.push(outer);
         if(ids.some(id=>exclusions.includes(id))) continue;
         const outfit:Outfit={templateId:t.id+(outer && outer!==t.outer?'-'+outer:''),
-          base:[formal ? {categoryId:'longSleeve',label:'适合稍正式场合的长袖上衣',requiredAttributes:['得体']} : garment(t.base)],outer:outer?[garment(outer)]:[],bottoms:[garment(t.bottom)],footwear:[garment(footwearVariants[z])]};
+          base:formal?[{categoryId:'longSleeve',label:'适合稍正式场合的长袖上衣',requiredAttributes:['得体']}]:baseIds.map(id=>garment(id)),
+          outer:outer?[garment(outer)]:[],bottoms:bottomIds.map(id=>garment(id)),footwear:[garment(footwearVariants[z])]};
         let gap=0,actions=0;
         for(let k=0;k<needs.length;k++) {
           const n=needs[k];

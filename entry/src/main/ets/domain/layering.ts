@@ -88,6 +88,10 @@ export function compatibleZone(items: LayerGarment[], zone: Zone): boolean {
     if (g.maxInnerBulk + 1e-9 < innerBulk) return false;
     innerBulk += g.bulk;
   }
+  // Thermal leggings/base layers are underwear: they cannot satisfy a complete
+  // lower-body outfit alone. Shell trousers are a valid outer layer.
+  if(zone==='lower' && counts.lowerBase>0 &&
+    (counts.lowerOuter||0)+(counts.lowerShell||0)===0) return false;
   // Lower outer garments and shoes may not be duplicated.
   return true;
 }

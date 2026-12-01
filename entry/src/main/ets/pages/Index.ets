@@ -824,8 +824,17 @@ struct Index {
   private async updateProfile(city:string,thermal:'coldSensitive'|'neutral'|'heatSensitive',carry:'minimal'|'normal',excluded:string[],regionLabel:string=''):Promise<boolean> {
     if(!this.state.profile)return false;
     const p=JSON.parse(JSON.stringify(this.state.profile)) as Profile;
+    const cityChanged=p.cityId!==city;
     p.revision++;p.cityId=city;if(regionLabel)p.cityLabel=regionLabel;p.thermalPreference=thermal;p.carryPreference=carry;p.excludedCategories=excluded;
     this.temporaryExcludes=[];
+    if(cityChanged) {
+      this.sequence++;this.forecastSequence++;this.airQualitySequence++;
+      this.current=null;this.layeredPlan=null;this.layeredPartial=null;
+      this.layeredAlternatives=[];this.layeredAlternativesOpen=false;
+      this.layeredReason='';this.layeredWeatherSource='';this.layeredAlternativeContext='';
+      this.forecast=null;this.homeForecastData=null;this.airQuality=null;
+      this.resetDashboard();this.clearHomeMetrics();
+    }
     const s=this.copyState();s.profile=p;s.inputRevision++;
     if(!await this.persist(s))return false;
     if(this.dashboardKey&&!this.dashboardMatches(this.dashboardKey))this.resetDashboard();
