@@ -98,3 +98,12 @@ test('V4 template recommendation is primary; V2 card is only a pre-recommendatio
   assert.ok(page.includes('planLayeredHome(req,this.wardrobeItems,this.homeForecast(),this.v2Personalization)'));
   assert.ok(page.includes('this.refreshLayeredPlan(w)'));
 });
+
+test('city switch clears old outfit while new weather is loading and home renders real wardrobe slots inline',()=>{
+  const page=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8');
+  const today=readFileSync(new URL('../entry/src/main/ets/components/today/TodayOverview.ets',import.meta.url),'utf8');
+  assert.ok(page.includes('const cityChanged=p.cityId!==city'));
+  assert.ok(page.includes('this.current=null;this.layeredPlan=null;this.layeredPartial=null'));
+  assert.ok(today.includes('this.wardrobeOutfit()'));
+  assert.ok(!today.includes('if(this.outfitDetailsOpen)'));
+});
