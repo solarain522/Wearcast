@@ -13,7 +13,15 @@ export interface WardrobeClothing {
   rainReady?: boolean;
   smartCasual?: boolean;
   status?: 'ready' | 'unavailable';
+  // Structured vision / V2 metadata prevents thickness from masquerading as
+  // sleeve length or an underwear role.
+  subtypeId?: string;
+  layerRole?: string;
+  armCoverage?: number;
+  name?: string;
+  note?: string;
 }
+
 
 export interface WardrobeMatchSlot {
   key: string;
@@ -24,11 +32,37 @@ export interface WardrobeMatchSlot {
   candidateIds: string[];
 }
 
+const SHORT_SLEEVE_SUBTYPES = ['tank','tshirt','polo','sport_top'];
+const LONG_SLEEVE_SUBTYPES = ['long_tee','shirt','thermal_top','knit_top','sweater','sweatshirt','hoodie'];
+function shortSleeveEvidence(item:WardrobeClothing):boolean {
+  const text=(item.name||'')+' '+(item.note||'');
+  return SHORT_SLEEVE_SUBTYPES.includes(item.subtypeId||'') ||
+    (item.armCoverage!==undefined&&item.armCoverage<=0.65) ||
+    /袖长\s*[:：]\s*(短袖|无袖)|短袖|无袖|背心/.test(text);
+}
+function longSleeveEvidence(item:WardrobeClothing):boolean {
+  const text=(item.name||'')+' '+(item.note||'');
+  return LONG_SLEEVE_SUBTYPES.includes(item.subtypeId||'') ||
+    (item.armCoverage!==undefined&&item.armCoverage>=0.85) ||
+    /袖长\s*[:：]\s*长袖|长袖/.test(text);
+}
+function isThermalLowerBase(item:WardrobeClothing):boolean {
+  const text=(item.name||'')+' '+(item.note||'');
+  return item.layerRole==='lowerBase'||item.subtypeId==='thermal_leggings'||
+    /秋裤|秋衣裤|保暖内搭/.test(text);
+}
 function eligible(item: WardrobeClothing, garment: Garment, role: string): boolean {
   const category = role === 'base' ? 'top' : role === 'outer' ? 'outer' :
     role === 'bottoms' ? 'bottom' : 'shoes';
   if (item.status === 'unavailable' || item.category !== category) return false;
   const id = garment.categoryId;
+  if(role==='base') {
+    if((id==='longSleeve'||id==='thermalBase')&&shortSleeveEvidence(item))return false;
+    if(id==='shortSleeve'&&longSleeveEvidence(item))return false;
+  }
+  // V4 bottom slots describe trousers worn outside. Thermal leggings remain
+  // underwear even when their warmth label is "厚款".
+  if(role==='bottoms'&&isThermalLowerBase(item))return false;
   if (id === 'shortSleeve' || id === 'lightTrousers' || id === 'thinOuter') {
     if (item.warmth !== '薄款') return false;
   } else if (id === 'longSleeve' || id === 'trousers' || id === 'mediumOuter') {
