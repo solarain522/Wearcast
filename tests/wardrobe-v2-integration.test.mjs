@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareWardrobeForV2, WARDROBE_ROLE_CHOICES} from '../build/core/wardrobe-v2.js';
+import {inferGarmentSubtype} from '../build/core/garment-catalog.js';
 import {planFromLocalWardrobe} from '../build/core/layered-service.js';
 import {matchWardrobe} from '../build/core/wardrobe-match.js';
 
@@ -24,6 +25,46 @@ test('old photo-bearing v1 records remain unchanged; V2 can use their stable IDs
   assert.deepEqual(inventory.garments.map(g=>g.id),['shirt','pants','shoes']);
   assert.equal(inventory.garments[0].warmth,0.75);
   assert.ok(!JSON.stringify(inventory).includes('photoPath'));
+});
+
+test('high-confidence garment names infer a useful subtype when the optional subtype is blank',()=>{
+  assert.equal(inferGarmentSubtype('bottom','棉裤'),'padded_pants');
+  assert.equal(inferGarmentSubtype('bottom','秋裤'),'thermal_leggings');
+  assert.equal(inferGarmentSubtype('bottom','加绒裤'),'fleece_pants');
+  assert.equal(inferGarmentSubtype('bottom','普通裤子'),undefined);
+  assert.equal(inferGarmentSubtype('outer','长款羽绒服'),undefined);
+  const saved={...old('cotton','bottom','厚款'),name:'棉裤'};
+  const before=JSON.stringify(saved);
+  const inventory=prepareWardrobeForV2([saved]);
+  const record=inventory.records[0];
+  const garment=inventory.garments[0];
+  assert.equal(record.subtypeId,'padded_pants');
+  assert.equal(garment.role,'lowerOuter');
+  assert.equal(garment.warmth,3.454);
+  assert.equal(garment.legCoverage,1);
+  assert.equal(JSON.stringify(saved),before);
+});
+
+test('explicit subtype selection takes precedence over name inference',()=>{
+  const inventory=prepareWardrobeForV2([{...old('cotton','bottom','厚款'),name:'棉裤',subtypeId:'jeans'}]);
+  assert.equal(inventory.records[0].subtypeId,'jeans');
+  assert.equal(inventory.garments[0].warmth,1.9177);
+});
+
+test('name-only cotton pants can complete a cold-weather real-wardrobe plan',()=>{
+  const req=request();
+  req.weather.hourly[0].temperatureC=0;
+  const items=[
+    {...old('base','top','薄款'),name:'长袖打底',subtypeId:'long_tee'},
+    {...old('mid','top','适中'),name:'毛衣',subtypeId:'sweater'},
+    {...old('coat','outer','厚款'),name:'长款羽绒服',subtypeId:'long_down_coat'},
+    {...old('cotton','bottom','厚款'),name:'棉裤'},
+    {...old('boots','shoes','厚款'),name:'保暖靴',subtypeId:'winter_boots'}
+  ];
+  const result=planFromLocalWardrobe(req,items);
+  assert.ok(result.plan,JSON.stringify(result.warnings));
+  assert.ok(result.plan.wardrobeItemIds.includes('cotton'));
+  assert.ok(result.plan.initialWornIds.includes('cotton'));
 });
 
 test('V2 subtype, lining, advanced parameters and user-verified flags reach the planner',()=>{
