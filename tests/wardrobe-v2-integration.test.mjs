@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareWardrobeForV2, WARDROBE_ROLE_CHOICES} from '../build/core/wardrobe-v2.js';
+import {compatibleZone} from '../build/core/layering.js';
 import {planFromLocalWardrobe} from '../build/core/layered-service.js';
 import {matchWardrobe} from '../build/core/wardrobe-match.js';
 
@@ -80,6 +81,38 @@ test('thermal leggings without an outer lower garment do not satisfy wardrobe co
   assert.ok(inventory.missingZones.includes('lower'));
   assert.ok(inventory.warnings.some(w=>w.includes('缺少可外穿下装')));
 });
+test('a saved 羽绒裤 name is inferred as an insulated outer trouser and layers over ordinary pants',()=>{
+  const input=[
+    {...old('thermal','bottom','适中'),name:'秋裤',subtypeId:'thermal_leggings'},
+    {...old('jeans','bottom','适中'),name:'牛仔裤',subtypeId:'jeans'},
+    {...old('down','bottom','厚款'),name:'羽绒裤'}
+  ];
+  const inventory=prepareWardrobeForV2(input);
+  const down=inventory.garments.find(g=>g.id==='down');
+  assert.equal(inventory.records.find(g=>g.id==='down')?.subtypeId,'down_pants');
+  assert.equal(down?.role,'lowerShell');
+  assert.ok(compatibleZone(inventory.garments.filter(g=>g.zone==='lower'),'lower'));
+});
+
+test('a cold-day plan uses the saved 羽绒裤 without re-entering its subtype',()=>{
+  const saved=[
+    {...old('base','top','薄款'),name:'长袖打底',subtypeId:'long_tee'},
+    {...old('mid','top','适中'),name:'羊毛毛衣',subtypeId:'sweater'},
+    {...old('coat','outer','厚款'),name:'长款羽绒服',subtypeId:'long_down_coat'},
+    {...old('thermal','bottom','适中'),name:'秋裤',subtypeId:'thermal_leggings'},
+    {...old('jeans','bottom','适中'),name:'牛仔裤',subtypeId:'jeans'},
+    {...old('down','bottom','厚款'),name:'羽绒裤'},
+    {...old('shoes','shoes','适中'),name:'保暖靴',subtypeId:'winter_boots'}
+  ];
+  const req=request();
+  req.weather.hourly[0].temperatureC=0;
+  const result=planFromLocalWardrobe(req,saved);
+  assert.ok(result.plan,JSON.stringify(result.warnings));
+  assert.ok(result.plan.wardrobeItemIds.includes('down'));
+  assert.ok(result.plan.initialWornIds.includes('down'));
+  assert.ok(result.plan.timeline.every(scene=>scene.wornIds.every(id=>saved.some(item=>item.id===id))));
+});
+
 test('duplicate ID, malformed category and blank name are skipped',()=>{
   const inv=prepareWardrobeForV2([...wardrobe(),old('shirt','top'),
     {...old('x','bad')},{...old('y','top'),name:''}]);

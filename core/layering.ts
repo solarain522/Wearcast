@@ -65,7 +65,7 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
       footCoverage: item.footCoverage !== undefined ? item.footCoverage :
         zone==='feet' ? defaults.coverage : undefined,
       changePrivacy: role === 'skin' || role === 'base' || role === 'lowerBase' ||
-        role === 'lowerOuter' || role === 'shoes' ? 'private' : 'easy',
+        role === 'lowerOuter' || role === 'lowerShell' || role === 'shoes' ? 'private' : 'easy',
       windproof: item.windproof === true, rainproof: item.rainproof === true,
       rainReady: item.rainReady === true, smartCasual: item.smartCasual === true,
       status: item.status === 'unavailable' ? 'unavailable' : 'ready'
