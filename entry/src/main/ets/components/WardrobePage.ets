@@ -418,6 +418,15 @@ export struct WardrobePage {
               this.visionSuggestion.garmentLength ? '衣长：' + this.visionSuggestion.garmentLength : ''
             ].filter((value: string) => value !== '').join(' · ') || '暂无更多可靠的外观特征')
               .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+            Text([
+              this.visionSuggestion.warmthUnits !== undefined ? '相对保暖量 ' + this.visionSuggestion.warmthUnits : '',
+              this.visionSuggestion.bulk !== undefined ? '体积 ' + this.visionSuggestion.bulk : '',
+              this.visionSuggestion.breathability !== undefined ? '透气 ' + this.visionSuggestion.breathability : '',
+              this.visionSuggestion.armCoverage !== undefined ? '手臂覆盖 ' + this.visionSuggestion.armCoverage : '',
+              this.visionSuggestion.legCoverage !== undefined ? '腿部覆盖 ' + this.visionSuggestion.legCoverage : '',
+              this.visionSuggestion.footCoverage !== undefined ? '足部覆盖 ' + this.visionSuggestion.footCoverage : ''
+            ].filter((value: string) => value !== '').join(' · ') || '暂未给出可靠数值估计')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
             Text('带数值的属性属于粗略估计，需核对；照片无法确认真实面料成分、防风或防雨性能。')
               .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
             Row({space:10}) {
