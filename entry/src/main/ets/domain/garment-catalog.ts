@@ -165,7 +165,7 @@ export function inferGarmentSubtype(category:string,name:string):string|undefine
   const value=name.replace(/\\s+/g,'').toLowerCase();
   const aliases:{id:string;terms:string[]}[]=[
     {id:'padded_pants',terms:['滑雪保暖裤','夹棉裤','羽绒裤','棉裤','paddedpants','insulatedpants']},
-    {id:'thermal_leggings',terms:['保暖打底裤','保暖内搭','秋裤','thermalle ggings','longjohns']},
+    {id:'thermal_leggings',terms:['保暖打底裤','保暖内搭','秋裤','thermalleggings','longjohns']},
     {id:'fleece_pants',terms:['抓绒裤','加绒裤','fleecepants']},
     {id:'softshell_pants',terms:['软壳裤','softshellpants']},
     {id:'shell_pants',terms:['硬壳裤','雨裤','rainpants','hardshellpants']},
