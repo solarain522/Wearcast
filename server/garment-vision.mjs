@@ -81,27 +81,110 @@ function extractContent(response) {
   if(Array.isArray(content))return content.filter(v=>v?.type==='text').map(v=>v.text).join('');
   return '';
 }
-export async function recognizeGarment(imageUrl, fetcher=fetch) {
+function redactDiagnostic(value,max=240) {
+  return String(value??'')
+    .replace(/\bBearer\s+[^\s,;"]+/gi,'Bearer [REDACTED]')
+    .replace(/\b(?:ark|sk)-[A-Za-z0-9_-]{8,}\b/gi,'[REDACTED]')
+    .replace(/\s+/g,' ')
+    .slice(0,max);
+}
+function upstreamErrorDetails(bodyText) {
+  if(!bodyText)return {};
+  try {
+    const payload=JSON.parse(bodyText);
+    const error=payload?.error&&typeof payload.error==='object'?payload.error:payload;
+    return {
+      upstreamCode:redactDiagnostic(error?.code??''),
+      upstreamType:redactDiagnostic(error?.type??''),
+      upstreamMessage:redactDiagnostic(error?.message??''),
+      upstreamRequestId:redactDiagnostic(payload?.request_id??payload?.requestId??'')
+    };
+  } catch {
+    return {upstreamMessage:redactDiagnostic(bodyText)};
+  }
+}
+export async function recognizeGarment(imageUrl, fetcher=fetch, requestId='unknown') {
   if(!visionEnabled())throw new Error('VISION_NOT_CONFIGURED');
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),18000);
+  let timedOut=false;
+  let diagnosticLogged=false;
+  const startedAt=Date.now();
+  const timer=setTimeout(()=>{timedOut=true;controller.abort();},18000);
   const prompt="识别图片中最主要的一件衣物，输出严格 JSON。字段：name、category、warmth、color、subtypeId、note、materialAppearance、sleeveLength、neckline、pattern、fit、garmentLength、warmthUnits、bulk、breathability、armCoverage、legCoverage、footCoverage。category只能是 top/outer/bottom/shoes/accessory；warmth只能是 薄款/适中/厚款。subtypeId必须从下列标签 ID 中选择，且必须与 category 对应；无法确定时返回空字符串。标签：tank=背心；thermal_top=保暖内衣上衣；tshirt=短袖 T 恤；long_tee=长袖 T 恤；polo=Polo 衫；shirt=衬衫；blouse=薄款女式上衣；sport_top=运动速干上衣；knit_top=针织上衣；sweater=毛衣；turtleneck=高领毛衣；sweatshirt=圆领卫衣；hoodie=连帽卫衣；half_zip_top=半拉链运动上衣；fleece_top=抓绒上衣；hardshell_jacket=硬壳冲锋衣；softshell_jacket=软壳冲锋衣；three_in_one_jacket=三合一冲锋衣；raincoat=雨衣 / 雨披；windbreaker=轻薄防风衣；sun_protection_jacket=防晒衣；trench=风衣；light_jacket=休闲薄夹克；denim_jacket=牛仔外套；leather_jacket=皮夹克 / 皮衣；suede_jacket=麂皮 / 绒面夹克；blazer=西装外套；cardigan=开衫外套；shirt_jacket=衬衫式外套；track_jacket=运动夹克；varsity_jacket=棒球夹克；fleece_jacket=抓绒外套；fleece_vest=抓绒马甲；down_vest=羽绒马甲；padded_vest=棉马甲；light_down_jacket=轻薄羽绒服；down_jacket=常规羽绒服；heavy_down_jacket=厚款 / 长款羽绒服；padded_jacket=棉服；parka=派克大衣；ski_jacket=滑雪服上衣；wool_coat=毛呢大衣；cashmere_coat=羊绒 / 羊毛大衣；long_coat=长款呢大衣；long_down_coat=长款羽绒大衣；rain_jacket=雨衣 / 冲锋衣（旧分类）；shorts=短裤；bermuda=五分裤；jeans=牛仔长裤；dress_pants=西装裤 / 正装裤；chinos=休闲棉质长裤；linen_pants=亚麻长裤；sweatpants=卫裤 / 棉运动裤；joggers=束脚运动裤；running_pants=轻薄运动长裤；cargo=工装裤；corduroy=灯芯绒长裤；wide_pants=阔腿裤；leggings=打底裤（外穿）；thermal_leggings=秋裤 / 保暖内搭；fleece_pants=抓绒长裤；softshell_pants=软壳裤；shell_pants=硬壳裤 / 雨裤；padded_pants=棉裤 / 滑雪保暖裤；ski_pants=滑雪裤；short_skirt=短裙；long_skirt=长裙；pleated_skirt=百褶裙；denim_skirt=牛仔裙；culottes=阔腿短裤 / 裙裤；sandals=凉鞋；slippers=拖鞋 / 凉拖；canvas_shoes=帆布鞋；sneakers=休闲运动鞋；high_top_sneakers=高帮运动鞋；running_shoes=跑步鞋；hiking_shoes=徒步鞋；trail_shoes=越野跑鞋；hiking_boots=登山靴；leather_shoes=正装皮鞋；loafers=乐福鞋；oxford_shoes=牛津鞋 / 德比鞋；flats=平底鞋 / 单鞋；mary_janes=玛丽珍鞋；boots=短靴 / 马丁靴；knee_high_boots=长筒靴；winter_boots=保暖靴；snow_boots=雪地靴；rain_boots=雨靴；scarf=围巾；neck_warmer=脖套 / 围脖；hat=帽子；cap=棒球帽；beanie=针织帽；earmuffs=耳罩；gloves=手套；socks=袜子；umbrella=雨伞。视觉描述字段只写照片中可见的外观特征，不确定时返回空字符串。数值字段均为可选的粗略启发式估计：warmthUnits 与 bulk 范围 0-12，breathability 与各身体区域 coverage 范围 0-1；证据不足时返回 null，禁止伪造精确测量。不可根据照片判断真实面料成分、防雨、防风、实际保暖性能或防护等级；materialAppearance 只能描述“看起来像…”的外观。不要输出人脸、身份或地点信息。";
   try {
-    const response=await fetcher('https://ark.cn-beijing.volces.com/api/v3/chat/completions',{
-      method:'POST',redirect:'error',signal:controller.signal,
-      headers:{'Authorization':'Bearer '+process.env.ARK_API_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({model:process.env.ARK_VISION_MODEL,temperature:0.1,max_tokens:650,
-        messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:imageUrl}}]}]})
-    });
-    if(!response.ok)throw new Error('UPSTREAM_UNAVAILABLE');
+    let response;
+    try {
+      response=await fetcher('https://ark.cn-beijing.volces.com/api/v3/chat/completions',{
+        method:'POST',redirect:'error',signal:controller.signal,
+        headers:{'Authorization':'Bearer '+process.env.ARK_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({model:process.env.ARK_VISION_MODEL,temperature:0.1,max_tokens:650,
+          messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:imageUrl}}]}]})
+      });
+    } catch(error) {
+      const timeout=timedOut||error?.name==='AbortError';
+      console.error('[GarmentVision]',{
+        event:timeout?'upstream_timeout':'upstream_network_error',
+        requestId:redactDiagnostic(requestId,100),
+        elapsedMs:Date.now()-startedAt,
+        errorName:redactDiagnostic(error?.name??'Error',60),
+        errorCode:redactDiagnostic(error?.cause?.code??error?.code??'',80),
+        errorMessage:redactDiagnostic(error?.message??'')
+      });
+      diagnosticLogged=true;
+      throw new Error(timeout?'UPSTREAM_TIMEOUT':'UPSTREAM_NETWORK_ERROR');
+    }
+    if(!response.ok) {
+      const bodyText=await response.text().catch(()=> '');
+      const details=upstreamErrorDetails(bodyText);
+      console.error('[GarmentVision]',{
+        event:'upstream_http_error',
+        requestId:redactDiagnostic(requestId,100),
+        elapsedMs:Date.now()-startedAt,
+        httpStatus:response.status,
+        upstreamRequestId:redactDiagnostic(response.headers?.get?.('x-request-id')??response.headers?.get?.('x-tt-logid')??'',100),
+        ...details
+      });
+      diagnosticLogged=true;
+      throw new Error('UPSTREAM_HTTP_ERROR');
+    }
     const answer=await response.json();
     let content=extractContent(answer).trim();
     if(content.startsWith('```'))content=content.replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
     let obj;
-    try{obj=JSON.parse(content);}catch{throw new Error('VISION_PARSE_FAILED');}
+    try{obj=JSON.parse(content);}catch{
+      console.error('[GarmentVision]',{
+        event:'invalid_model_response',
+        requestId:redactDiagnostic(requestId,100),
+        elapsedMs:Date.now()-startedAt,
+        contentLength:content.length,
+        finishReason:redactDiagnostic(answer?.choices?.[0]?.finish_reason??'',60)
+      });
+      diagnosticLogged=true;
+      throw new Error('VISION_PARSE_FAILED');
+    }
     const suggestion=normalizeGarmentSuggestion(obj);
-    if(!suggestion)throw new Error('VISION_PARSE_FAILED');
+    if(!suggestion) {
+      console.error('[GarmentVision]',{
+        event:'invalid_model_schema',
+        requestId:redactDiagnostic(requestId,100),
+        elapsedMs:Date.now()-startedAt,
+        contentLength:content.length
+      });
+      diagnosticLogged=true;
+      throw new Error('VISION_PARSE_FAILED');
+    }
     return suggestion;
+  } catch(error) {
+    if(!diagnosticLogged) {
+      console.error('[GarmentVision]',{
+        event:'response_processing_error',
+        requestId:redactDiagnostic(requestId,100),
+        elapsedMs:Date.now()-startedAt,
+        errorName:redactDiagnostic(error?.name??'Error',60),
+        errorMessage:redactDiagnostic(error?.message??'')
+      });
+    }
+    throw error;
   } finally {clearTimeout(timer);}
 }
 export async function handleVision(req,res,requestId,respond,sendError,ip) {
@@ -114,7 +197,7 @@ export async function handleVision(req,res,requestId,respond,sendError,ip) {
       return sendError(res,requestId,'INVALID_ARGUMENT',415,'需要 JSON 请求体');
     const request=await readJson(req);
     parseImageDataUrl(request.dataUrl);
-    const recognized=await recognizeGarment(request.dataUrl);
+    const recognized=await recognizeGarment(request.dataUrl,fetch,requestId);
     return respond(res,200,{schemaVersion:1,requestId,recognized,notice:'AI 建议仅供参考，保存前必须由用户确认'});
   }catch(e){
     const code=e instanceof Error?e.message:'VISION_UNAVAILABLE';
