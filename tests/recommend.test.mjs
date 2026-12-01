@@ -33,6 +33,17 @@ test('cold template bands require long sleeves and outer trousers below 12C',()=
   assert.equal(freezing.outfit?.outer[0].categoryId,'thickOuter');
   assert.equal(freezing.outfit?.bottoms[0].categoryId,'warmTrousers');
 });
+test('Freezing template includes thermal underwear, a mid-layer, autumn leggings and outer trousers',()=>{
+  const r=recommend(req({segments:[seg(date,8,9)],temps:()=>0}));
+  assert.deepEqual(r.outfit?.base.map(x=>x.categoryId),['thermalBase','warmMidLayer']);
+  assert.deepEqual(r.outfit?.bottoms.map(x=>x.categoryId),['thermalLeggings','trousers']);
+  assert.equal(r.outfit?.outer[0].categoryId,'thickOuter');
+});
+test('Warm Guangzhou-like daytime range does not select the freezing template',()=>{
+  const r=recommend(req({segments:[seg(date,8,9)],temps:h=>h<10?19:27}));
+  assert.notEqual(r.outfit?.templateId,'O6');
+  assert.ok(r.outfit?.base.every(x=>x.categoryId!=='thermalBase'));
+});
 test('S01 hour-aligned layers and evening rain',()=>{
   const x=req({temps:h=>h<12?15:h<17?26:18,prob:h=>h===18?0.7:0.05});const r=recommend(x);
   assert.equal(r.status,'ok');assert.ok(r.outfit.outer.length===1);
