@@ -40,3 +40,12 @@ test('unknown category or empty garment name is rejected',()=>{
   assert.equal(normalizeGarmentSuggestion({name:'',category:'top'}),null);
   assert.equal(normalizeGarmentSuggestion({name:'物品',category:'unknown'}),null);
 });
+
+test('subtype id must match its category; unknown subtype falls back to no subtype',()=>{
+  const valid=normalizeGarmentSuggestion({name:'冲锋衣',category:'outer',subtypeId:'hardshell_jacket'});
+  assert.equal(valid.subtypeId,'hardshell_jacket');
+  const mismatch=normalizeGarmentSuggestion({name:'冲锋衣',category:'top',subtypeId:'hardshell_jacket'});
+  assert.equal(mismatch.subtypeId,'');
+  const unknown=normalizeGarmentSuggestion({name:'上衣',category:'top',subtypeId:'not_a_real_type'});
+  assert.equal(unknown.subtypeId,'');
+});
