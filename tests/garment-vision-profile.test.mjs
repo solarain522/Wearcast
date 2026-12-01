@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeGarmentSuggestion,recognizeGarment} from '../server/garment-vision.mjs';
+import {normalizeGarmentSuggestion,recognizeGarment,handleVision} from '../server/garment-vision.mjs';
 
 test('expanded visual descriptors are normalized and bounded',()=>{
   const value=normalizeGarmentSuggestion({
@@ -117,6 +117,45 @@ test('abort while reading a successful upstream response is classified as an ups
     assert.doesNotMatch(output,/response_processing_error/);
   } finally {
     console.error=oldLog;
+    if(oldKey===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=oldKey;
+    if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
+  }
+});
+
+test('garment recognition allows more than eight requests from the same IP in an hour',async()=>{
+  const oldKey=process.env.ARK_API_KEY,oldModel=process.env.ARK_VISION_MODEL,oldFetch=globalThis.fetch;
+  process.env.ARK_API_KEY='test-key';
+  process.env.ARK_VISION_MODEL='test-vision-model';
+  globalThis.fetch=async()=>({
+    ok:true,
+    json:async()=>({choices:[{message:{content:JSON.stringify({
+      name:'冲锋衣',category:'outer',subtypeId:'hardshell_jacket',warmth:'厚款'
+    })}}]})
+  });
+  const successes=[];
+  const errors=[];
+  const makeRequest=()=>({
+    headers:{'content-type':'application/json'},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(JSON.stringify({dataUrl:'data:image/jpeg;base64,/9j/AA=='}));
+    }
+  });
+  try {
+    for(let i=0;i<9;i++) {
+      await handleVision(
+        makeRequest(),
+        {},
+        'request-unlimited-'+i,
+        (_res,status,body)=>{successes.push({status,body});},
+        (_res,_id,code,status,message)=>{errors.push({code,status,message});},
+        '198.51.100.42'
+      );
+    }
+    assert.equal(successes.length,9);
+    assert.equal(errors.length,0);
+    assert.ok(successes.every(value=>value.status===200));
+  } finally {
+    globalThis.fetch=oldFetch;
     if(oldKey===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=oldKey;
     if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
   }
