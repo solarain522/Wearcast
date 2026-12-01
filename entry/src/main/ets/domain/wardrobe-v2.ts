@@ -85,6 +85,12 @@ export function prepareWardrobeForV2(items:LegacyWardrobeItem[]):WardrobeV2Inven
   for(const zone of ['upper','lower','feet'] as Zone[]) {
     if(!ready.some(g=>g.zone===zone))missingZones.push(zone);
   }
+  const hasLowerOuter=ready.some(g=>g.zone==='lower'&&
+    (g.role==='lowerOuter'||g.role==='lowerShell'));
+  if(ready.some(g=>g.zone==='lower'&&g.role==='lowerBase')&&!hasLowerOuter) {
+    if(!missingZones.includes('lower'))missingZones.push('lower');
+    warnings.push('衣柜缺少可外穿下装：秋裤或保暖内搭不能单独作为完整裤装');
+  }
   return {records,garments,readyCount:ready.length,skippedCount,missingZones,
     canPlan:missingZones.length===0,warnings};
 }
