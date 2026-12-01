@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeGarmentSuggestion} from '../server/garment-vision.mjs';
+import {normalizeGarmentSuggestion,recognizeGarment} from '../server/garment-vision.mjs';
 
 test('expanded visual descriptors are normalized and bounded',()=>{
   const value=normalizeGarmentSuggestion({
@@ -48,4 +48,52 @@ test('subtype id must match its category; unknown subtype falls back to no subty
   assert.equal(mismatch.subtypeId,'');
   const unknown=normalizeGarmentSuggestion({name:'上衣',category:'top',subtypeId:'not_a_real_type'});
   assert.equal(unknown.subtypeId,'');
+});
+
+test('upstream HTTP errors are logged with safe diagnostics and without credentials',async()=>{
+  const oldKey=process.env.ARK_API_KEY,oldModel=process.env.ARK_VISION_MODEL,oldLog=console.error;
+  let output='';
+  process.env.ARK_API_KEY='ark-secret-token-value';
+  process.env.ARK_VISION_MODEL='test-vision-model';
+  console.error=(...args)=>{output+=args.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ');};
+  try {
+    await assert.rejects(
+      ()=>recognizeGarment('data:image/jpeg;base64,/9j/AA==',async()=>new Response(JSON.stringify({
+        error:{code:'InvalidModel',type:'invalid_request_error',message:'model rejected; token ark-secret-token-value'}
+      }),{status:404}), 'request-diagnostic-1'),
+      /UPSTREAM_HTTP_ERROR/
+    );
+    assert.match(output,/upstream_http_error/);
+    assert.match(output,/request-diagnostic-1/);
+    assert.match(output,/404/);
+    assert.match(output,/InvalidModel/);
+    assert.doesNotMatch(output,/ark-secret-token-value/);
+  } finally {
+    console.error=oldLog;
+    if(oldKey===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=oldKey;
+    if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
+  }
+});
+
+test('upstream network failures are distinguished from HTTP and parse failures',async()=>{
+  const oldKey=process.env.ARK_API_KEY,oldModel=process.env.ARK_VISION_MODEL,oldLog=console.error;
+  let output='';
+  process.env.ARK_API_KEY='test-key';
+  process.env.ARK_VISION_MODEL='test-vision-model';
+  console.error=(...args)=>{output+=args.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ');};
+  try {
+    const error=new TypeError('fetch failed');
+    error.cause={code:'ECONNRESET'};
+    await assert.rejects(
+      ()=>recognizeGarment('data:image/jpeg;base64,/9j/AA==',async()=>{throw error;},'request-network-1'),
+      /UPSTREAM_NETWORK_ERROR/
+    );
+    assert.match(output,/upstream_network_error/);
+    assert.match(output,/ECONNRESET/);
+    assert.match(output,/request-network-1/);
+  } finally {
+    console.error=oldLog;
+    if(oldKey===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=oldKey;
+    if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
+  }
 });
