@@ -313,9 +313,9 @@ export struct TodayOverview {
           .border({width:1,color:UI_COLOR_BORDER})
       }
 
-      // V4's weather-band/template recommendation is the home-screen source of truth.
-      // Keep the V2 relative-warmth planner out of the primary slot while V1/V4 has a result.
-      if(this.layeredPlan!==null && this.current===null) {
+      // A complete plan built from the user's saved garments takes priority.
+      // V1 templates remain the fallback when the real wardrobe cannot form a full plan.
+      if(this.layeredPlan!==null) {
         LayeredPlanCard({
           plan:this.layeredPlan,wardrobeItems:this.wardrobeItems,
           weatherSource:this.layeredWeatherSource,
