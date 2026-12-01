@@ -97,3 +97,27 @@ test('upstream network failures are distinguished from HTTP and parse failures',
     if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
   }
 });
+
+test('abort while reading a successful upstream response is classified as an upstream timeout',async()=>{
+  const oldKey=process.env.ARK_API_KEY,oldModel=process.env.ARK_VISION_MODEL,oldLog=console.error;
+  let output='';
+  process.env.ARK_API_KEY='test-key';
+  process.env.ARK_VISION_MODEL='test-vision-model';
+  console.error=(...args)=>{output+=args.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' ');};
+  try {
+    await assert.rejects(
+      ()=>recognizeGarment('data:image/jpeg;base64,/9j/AA==',async()=>({
+        ok:true,
+        json:async()=>{const error=new Error('This operation was aborted');error.name='AbortError';throw error;}
+      }),'request-body-timeout-1'),
+      /UPSTREAM_TIMEOUT/
+    );
+    assert.match(output,/upstream_timeout/);
+    assert.match(output,/request-body-timeout-1/);
+    assert.doesNotMatch(output,/response_processing_error/);
+  } finally {
+    console.error=oldLog;
+    if(oldKey===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=oldKey;
+    if(oldModel===undefined)delete process.env.ARK_VISION_MODEL;else process.env.ARK_VISION_MODEL=oldModel;
+  }
+});
