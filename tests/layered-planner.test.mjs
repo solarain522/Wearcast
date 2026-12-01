@@ -81,6 +81,29 @@ test('Missing essential categories produces explicit unavailable result',()=>{
   assert.equal(p.status,'unavailable');
   assert.equal(p.timeline.length,0);
 });
+test('Thermal base leggings cannot form a complete lower-body outfit alone',()=>{
+  const lower=clothes().filter(g=>g.zone==='lower'&&g.role==='lowerBase');
+  assert.equal(compatibleZone(lower,'lower'),false);
+  const shell=clothes().filter(g=>g.zone==='lower'&&
+    (g.role==='lowerBase'||g.role==='lowerShell'));
+  assert.equal(compatibleZone(shell,'lower'),true);
+});
+test('Cold upper-body outfit requires a base layer and an insulation layer',()=>{
+  const c=clothes();
+  const cold=scene('cold',7,{temperatureC:0,windSpeedMs:2});
+  const baseOnly=c.filter(g=>g.zone!=='upper'||g.role==='base');
+  const p=planLayeredOutfit(request([cold],{garments:baseOnly}));
+  assert.equal(p.status,'unavailable');
+  assert.ok(p.warnings.some(x=>x.includes('低温场景缺少完整上半身分层')));
+  const layered=planLayeredOutfit(request([cold]));
+  assert.notEqual(layered.status,'unavailable');
+});
+test('Severe local cold deficit blocks a complete recommendation',()=>{
+  const weak=clothes().map(g=>({...g,warmth:0}));
+  const p=planLayeredOutfit(request([scene('freezing',7,{temperatureC:-15,windSpeedMs:10})],{garments:weak}));
+  assert.equal(p.status,'unavailable');
+  assert.ok(p.warnings.some(x=>x.includes('局部保暖缺口较大')));
+});
 test('Incompatible narrow shell cannot surround bulky insulation',()=>{
   const upper=clothes().filter(g=>g.zone==='upper').map(g=>g.id==='shell'?{...g,maxInnerBulk:0.5}:g);
   assert.equal(compatibleZone(upper,'upper'),false);
