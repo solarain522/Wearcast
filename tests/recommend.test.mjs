@@ -23,6 +23,16 @@ function req(options={}) {const x=fixture(options);x.weather.coverageEnd=new Dat
 test('S14 temperature bands include exact boundaries',()=>{
   assert.deepEqual([4.99,5,11.99,12,18.99,19,24.99,25].map(temperatureBand),[4,3,3,2,2,1,1,0]);
 });
+test('cold template bands require long sleeves and outer trousers below 12C',()=>{
+  const cool=recommend(req({segments:[seg(date,8,9)],temps:()=>8}));
+  assert.equal(cool.outfit?.base[0].categoryId,'longSleeve');
+  assert.equal(cool.outfit?.outer[0].categoryId,'mediumOuter');
+  assert.equal(cool.outfit?.bottoms[0].categoryId,'trousers');
+  const freezing=recommend(req({segments:[seg(date,8,9)],temps:()=>0}));
+  assert.equal(freezing.outfit?.base[0].categoryId,'thermalBase');
+  assert.equal(freezing.outfit?.outer[0].categoryId,'thickOuter');
+  assert.equal(freezing.outfit?.bottoms[0].categoryId,'warmTrousers');
+});
 test('S01 hour-aligned layers and evening rain',()=>{
   const x=req({temps:h=>h<12?15:h<17?26:18,prob:h=>h===18?0.7:0.05});const r=recommend(x);
   assert.equal(r.status,'ok');assert.ok(r.outfit.outer.length===1);

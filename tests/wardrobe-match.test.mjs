@@ -37,6 +37,27 @@ test('Dress code requires explicit user-specified formalwear tag',()=>{
     piece('ordinary','top','适中'),piece('verified','top','适中',{smartCasual:true})
   ])[0].candidateIds,['verified']);
 });
+test('Short sleeves cannot fill long-sleeve or thermal-base slots by matching warmth alone',()=>{
+  const target=garment('longSleeve','长袖上衣');
+  const clothes=[
+    piece('short','top','适中',{name:'短袖 T 恤',subtypeId:'tshirt',armCoverage:0.4}),
+    piece('long','top','适中',{name:'长袖 T 恤',subtypeId:'long_tee',armCoverage:1})
+  ];
+  assert.deepEqual(matchWardrobe(outfit({base:[target]}),clothes)[0].candidateIds,['long']);
+});
+test('Thermal leggings cannot fill an outer trouser slot',()=>{
+  const target=garment('warmTrousers','保暖长裤');
+  const clothes=[
+    piece('autumn','bottom','厚款',{name:'秋裤',subtypeId:'thermal_leggings',layerRole:'lowerBase'}),
+    piece('fleece','bottom','厚款',{name:'抓绒长裤',subtypeId:'fleece_pants',layerRole:'lowerOuter'})
+  ];
+  assert.deepEqual(matchWardrobe(outfit({bottoms:[target]}),clothes)[1].candidateIds,['fleece']);
+});
+test('Legacy item names still prevent autumn underwear from being treated as trousers',()=>{
+  const target=garment('trousers','长裤');
+  const clothes=[piece('autumn','bottom','适中',{name:'秋裤'})];
+  assert.deepEqual(matchWardrobe(outfit({bottoms:[target]}),clothes)[1].candidateIds,[]);
+});
 test('Swappable candidate IDs preserve wardrobe order',()=>{
   const r=matchWardrobe(outfit(),[
     piece('white','top','薄款'),piece('blue','top','薄款'),piece('black','top','适中')
