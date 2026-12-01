@@ -72,8 +72,8 @@ test('Thermal underwear and mid-layer are matched to distinct upper-body slots',
 test('Autumn leggings pair with jeans instead of replacing outer trousers',()=>{
   const targets=outfit({bottoms:[garment('thermalLeggings','秋裤'),garment('trousers','牛仔裤')]});
   const clothes=[
-    piece('autumn','bottom','厚款',{name:'秋裤',subtypeId:'thermal_leggings',layerRole:'lowerBase'}),
-    piece('jeans','bottom','适中',{name:'牛仔裤',subtypeId:'jeans',layerRole:'lowerOuter'})
+    piece('autumn','bottom','适中',{name:'秋裤',subtypeId:'thermal_leggings',layerRole:'lowerBase'}),
+    piece('jeans','bottom','厚款',{name:'牛仔裤',subtypeId:'jeans',layerRole:'lowerOuter'})
   ];
   const slots=matchWardrobe(targets,clothes);
   assert.deepEqual(slots[0].candidateIds,['autumn']);
