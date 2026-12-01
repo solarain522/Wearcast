@@ -74,11 +74,30 @@ test('partial extended forecast does not silently remove hourly coverage',()=>{
   assert.equal(result.weatherSource,'daily');
 });
 
-test('a mixed indoor/outdoor activity is not assigned invented transition times',()=>{
+test('mixed indoor/outdoor activity uses whole-segment outdoor weather without inventing transition times',()=>{
   const req=request();req.itinerary.segments[0].environment='mixed';
   const result=planLayeredHome(req,wardrobe(),weather());
-  assert.equal(result.plan,null);
-  assert.match(result.reason,/混合室内外/);
+  assert.ok(result.plan);
+  assert.ok(result.warnings.some(w=>w.includes('按整个时段的室外天气保守估计')));
+  assert.ok(result.plan.warnings.some(w=>w.includes('室内可能偏热')));
+});
+
+test('a saved long down coat is selected for a cold mixed activity and shown as a real wardrobe item',()=>{
+  const req=request();req.itinerary.segments[0].environment='mixed';
+  req.weather.hourly[0].temperatureC=0;
+  const items=[
+    {id:'base-1',name:'长袖打底',category:'top',warmth:'薄款',subtypeId:'long_tee'},
+    {id:'mid-1',name:'羊毛毛衣',category:'top',warmth:'适中',subtypeId:'sweater'},
+    {id:'coat-1',name:'长款羽绒服',category:'outer',warmth:'厚款',subtypeId:'long_down_coat'},
+    {id:'thermal-1',name:'保暖秋裤',category:'bottom',warmth:'适中',subtypeId:'thermal_leggings'},
+    {id:'pants-1',name:'长裤',category:'bottom',warmth:'适中',subtypeId:'jeans'},
+    {id:'shoes-1',name:'保暖靴',category:'shoes',warmth:'厚款',subtypeId:'winter_boots'}
+  ];
+  const result=planLayeredHome(req,items);
+  assert.ok(result.plan);
+  assert.ok(result.plan.wardrobeItemIds.includes('coat-1'));
+  assert.ok(result.plan.initialWornIds.includes('coat-1'));
+  assert.ok(result.warnings.some(w=>w.includes('按整个时段的室外天气保守估计')));
 });
 
 test('missing or unavailable shoes produces explicit V1 fallback, not fake items',()=>{
@@ -90,11 +109,11 @@ test('missing or unavailable shoes produces explicit V1 fallback, not fake items
   assert.equal(planLayeredHome(request(),unavailable).plan,null);
 });
 
-test('V4 template recommendation is primary; V2 card is only a pre-recommendation fallback',()=>{
+test('complete real-wardrobe plan is primary over V1 template results and conflicts',()=>{
   const today=readFileSync(new URL('../entry/src/main/ets/components/today/TodayOverview.ets',import.meta.url),'utf8');
   const page=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8');
-  assert.ok(today.includes('if(this.layeredPlan!==null && this.current===null)'));
-  assert.ok(today.includes('this.layeredPlan===null && this.feedbackOptions.length>0'));
+  assert.ok(today.includes('if(this.layeredPlan!==null)'));
+  assert.ok(!today.includes('if(this.layeredPlan!==null && this.current===null)'));
   assert.ok(page.includes('planLayeredHome(req,this.wardrobeItems,this.homeForecast(),this.v2Personalization)'));
   assert.ok(page.includes('this.refreshLayeredPlan(w)'));
 });
