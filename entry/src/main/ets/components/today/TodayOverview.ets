@@ -313,9 +313,9 @@ export struct TodayOverview {
           .border({width:1,color:UI_COLOR_BORDER})
       }
 
-      // V4's weather-band/template recommendation is the home-screen source of truth.
-      // Keep the V2 relative-warmth planner out of the primary slot while V1/V4 has a result.
-      if(this.layeredPlan!==null && this.current===null) {
+      // A complete plan built from the user's saved garments takes priority.
+      // V1 templates remain the fallback when the real wardrobe cannot form a full plan.
+      if(this.layeredPlan!==null) {
         LayeredPlanCard({
           plan:this.layeredPlan,wardrobeItems:this.wardrobeItems,
           weatherSource:this.layeredWeatherSource,
@@ -352,10 +352,15 @@ export struct TodayOverview {
         }
         if(this.current.status==='unavailable'||this.current.status==='conflict') {
           Column({space:10}) {
-            Text(this.current.status==='conflict'?'今天的条件暂时冲突':
-              (this.current.warnings.some((w:Warning)=>w.code==='NO_REMAINING_SEGMENTS')?'今天安排的活动已结束':'暂时无法生成新的穿衣建议'))
+            Text(this.layeredReason!==''?'当前衣柜暂时无法生成完整穿搭':
+              (this.current.status==='conflict'?'今天的条件暂时冲突':
+              (this.current.warnings.some((w:Warning)=>w.code==='NO_REMAINING_SEGMENTS')?'今天安排的活动已结束':'暂时无法生成新的穿衣建议')))
               .fontSize(UI_FONT_SECTION_TITLE).fontWeight(FontWeight.Bold).fontColor(UI_COLOR_TEXT).width('100%')
-            ForEach(this.current.conflicts,(c: Conflict)=>{Text(c.text).fontSize(UI_FONT_AUX).width('100%')},(c: Conflict)=>c.code)
+            if(this.layeredReason!=='') {
+              Text(this.layeredReason).fontSize(UI_FONT_AUX).width('100%')
+            } else {
+              ForEach(this.current.conflicts,(c: Conflict)=>{Text(c.text).fontSize(UI_FONT_AUX).width('100%')},(c: Conflict)=>c.code)
+            }
             ForEach(this.current.warnings,(w: Warning)=>{Text(w.text).fontSize(UI_FONT_AUX).width('100%')},(w: Warning)=>w.code)
             Button(this.current.warnings.some((w:Warning)=>w.code==='NO_REMAINING_SEGMENTS')?'添加未来活动':'去调整今天的安排').height(44).backgroundColor(UI_COLOR_PRIMARY).borderRadius(UI_CONTROL_RADIUS).width('100%').onClick(()=>this.onOpenTab(1))
           }.padding(UI_CARD_PADDING).borderRadius(UI_MAIN_RADIUS).backgroundColor(UI_COLOR_WARNING_BG).width('100%')

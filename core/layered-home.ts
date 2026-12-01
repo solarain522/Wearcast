@@ -24,9 +24,9 @@ function validForecast(req: RecommendRequest, forecast: WeatherEnvelope | null):
   if (!Number.isFinite(fetched) || !Number.isFinite(now) ||
     fetched - now > 5 * 60000 || now - fetched > 180 * 60000) return false;
   // A seven-day forecast may only partially cover today's weather. Only use it
-  // when every remaining outdoor segment is covered at every hourly boundary.
+  // when every remaining outdoor or conservatively-outdoor mixed segment is covered.
   for (const segment of req.itinerary.segments) {
-    if (segment.environment === 'indoor' || segment.environment === 'mixed') continue;
+    if (segment.environment === 'indoor') continue;
     const start = Math.max(Date.parse(segment.start), now);
     const end = Date.parse(segment.end);
     if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
@@ -50,9 +50,10 @@ function firstReason(warnings: string[], otherwise: string): string {
   return otherwise;
 }
 
-/** V2 is primary only when a complete, real-wardrobe plan exists.
- * Missing wardrobe items, ambiguous mixed activities, and stale weather cause
- * an explicit V1 fallback. Mixed activities are never split on invented times. */
+/** A complete real-wardrobe plan is the home-screen recommendation.
+ * Missing inventory or stale data keeps the explicit V1 fallback. Mixed
+ * activities use whole-segment outdoor weather conservatively, without inventing
+ * indoor/outdoor transition times. */
 export function planLayeredHome(req: RecommendRequest, items: LegacyWardrobeItem[],
   forecast: WeatherEnvelope | null = null, personalization?: V2PersonalizationState): LayeredHomeDecision {
   const useForecast = validForecast(req, forecast);
@@ -80,6 +81,10 @@ export function planLayeredHome(req: RecommendRequest, items: LegacyWardrobeItem
     return { plan: null, partial,
       reason: firstReason(result.warnings, '当前条件下暂不能生成完整穿搭，已保留基础建议'),
       warnings: result.warnings, weatherSource: source };
+  }
+  // The card renders plan.warnings; preserve adapter/inventory caveats there too.
+  for (const warning of result.warnings) {
+    if (!result.plan.warnings.includes(warning)) result.plan.warnings.push(warning);
   }
   return { plan: result.plan, partial: null, reason: '', warnings: result.warnings, weatherSource: source };
 }

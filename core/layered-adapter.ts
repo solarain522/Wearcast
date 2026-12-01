@@ -60,8 +60,8 @@ function outdoorWeatherFields(h:HourlyWeather|null):Partial<PlanScene> {
   };
 }
 /** Bridges existing v1 data into the separate V2 algorithm.
- *  Mixed indoor/outdoor segments are deliberately rejected: outdoorMinutes
- *  does NOT reveal when indoor/outdoor transitions occur. The UI must ask.
+ *  Mixed indoor/outdoor segments are conservatively treated as outdoor for the
+ *  entire segment. No transition time is invented; the limitation is surfaced.
  */
 export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeItem[],
   options:LayeredAdapterOptions={}):LayeredAdapterResult {
@@ -70,7 +70,7 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
     return {request:null,warnings:['全天分层规划需要明确的个人行程，通用天气参考不足以确定穿脱时间']};
   }
   if(req.itinerary.segments.some(s=>s.environment==='mixed')) {
-    return {request:null,warnings:['混合室内外行程缺少准确切换时间，请拆成独立的室内和室外时段']};
+    warnings.push('混合室内外活动未提供准确切换时间，按整个时段的室外天气保守估计；室内可能偏热');
   }
   const now=Date.parse(req.context.now);
   const fetched=Date.parse(req.weather.fetchedAt);
