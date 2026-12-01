@@ -82,9 +82,11 @@ function eligible(item: WardrobeClothing, garment: Garment, role: string): boole
   }
   if (id === 'shortSleeve' || id === 'lightTrousers' || id === 'thinOuter') {
     if (item.warmth !== '薄款') return false;
-  } else if (id === 'longSleeve' || id === 'trousers' || id === 'mediumOuter') {
+  } else if (id === 'longSleeve' || id === 'mediumOuter') {
     if (item.warmth !== '适中') return false;
-  } else if (id === 'thermalBase' || id === 'thermalLeggings' || id === 'warmTrousers' || id === 'thickOuter') {
+  } else if (id === 'trousers') {
+    if (item.warmth === '薄款') return false;
+  } else if (id === 'warmTrousers' || id === 'thickOuter') {
     if (item.warmth !== '厚款') return false;
   } else if (id === 'warmMidLayer') {
     if (item.warmth === '薄款') return false;
@@ -112,9 +114,13 @@ export function matchWardrobe(outfit: Outfit | null, items: WardrobeClothing[]):
     const group = groups[g];
     for (let i = 0; i < group.garments.length; i++) {
       const target = group.garments[i];
+      const displayRole=target.categoryId==='thermalBase'?'保暖内搭':
+      target.categoryId==='warmMidLayer'?'保暖中间层':
+      target.categoryId==='thermalLeggings'?'裤装内搭':
+      group.role==='bottoms'?'外穿下装':group.title;
       slots.push({
         key: group.role + '-' + i,
-        role: group.title,
+        role: displayRole,
         targetLabel: target.label,
         targetCategoryId: target.categoryId,
         requiredAttributes: target.requiredAttributes.slice(),
