@@ -258,7 +258,7 @@ export struct TodayOverview {
   @Builder
   private wardrobeOutfit() {
     Column({space:12}) {
-      SectionHeader({title:'单品详情',hint:'真实衣物 · 可换一件',accent:true})
+      SectionHeader({title:'你的衣柜实物',hint:'按穿着层级匹配 · 可换一件',accent:true})
       if(this.wardrobeMessage!=='') {
         Text(this.wardrobeMessage).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_DANGER).width('100%')
       }
@@ -371,7 +371,7 @@ export struct TodayOverview {
             }.width('100%').alignItems(VerticalAlign.Center)
             Text('一眼看清整套搭配；有照片优先显示你的真实单品。')
               .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
-            this.compactOutfitSet()
+            this.wardrobeOutfit()
             Row({space:10}) {
               Button('调整安排').layoutWeight(1).height(44).backgroundColor(UI_COLOR_PRIMARY).borderRadius(UI_CONTROL_RADIUS)
                 .onClick(()=>{this.onPlanToday();})
@@ -398,10 +398,6 @@ export struct TodayOverview {
             .border({width:1,color:'#E6DED1'}).shadow({radius:18,color:UI_SHADOW_SOFT_COLOR,offsetY:5})
 
           this.nextAdjustmentCard()
-
-          if(this.outfitDetailsOpen) {
-            this.wardrobeOutfit()
-          }
 
           if(this.current.timeline.length) {
             TimelineSection({items:this.current.timeline})
