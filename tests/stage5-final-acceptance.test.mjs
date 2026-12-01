@@ -39,10 +39,14 @@ test('stage 5: missing shoes outputs limited real upper only, never invents a fu
   assert.equal(JSON.stringify(only),before);
 });
 
-test('stage 5: mixed activity still does not fabricate indoor/outdoor change time',()=>{
+test('stage 5: mixed activity uses conservative outdoor exposure without inventing transition times',()=>{
   const {req,items}=data();req.itinerary.segments[0].environment='mixed';
-  const decision=planLayeredHome(req,items.filter(x=>x.category==='top'));
-  assert.equal(decision.plan,null);assert.equal(decision.partial,null);
+  const tops=items.filter(x=>x.category==='top');
+  const decision=planLayeredHome(req,tops);
+  assert.equal(decision.plan,null);
+  assert.ok(decision.partial);
+  assert.ok(decision.partial.scenes.every(s=>s.wornIds.every(id=>tops.some(item=>item.id===id))));
+  assert.ok(decision.warnings.some(w=>w.includes('按整个时段的室外天气保守估计')));
 });
 
 test('stage 5: full alternatives replan with a real item removed and no invented IDs',()=>{
