@@ -11,7 +11,7 @@ import { GarmentVisionClient, GarmentVisionSuggestion } from '../data/GarmentVis
 import { GarmentComparison } from '../domain/layered-types';
 import { PageHeader } from './common/PageHeader';
 import { SectionHeader } from './common/SectionHeader';
-import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel } from '../domain/garment-catalog';
+import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel, garmentSubtypeGroups, GarmentSubtypeGroup } from '../domain/garment-catalog';
 import { WARDROBE_ROLE_CHOICES, WardrobeRoleChoice, prepareWardrobeForV2 } from '../domain/wardrobe-v2';
 import { LayerRole } from '../domain/layered-types';
 import {
@@ -463,12 +463,20 @@ export struct WardrobePage {
         SectionHeader({ title: '分层穿搭属性', hint: '选填；不修改原照片与已有衣物记录' })
         Text('具体款式 · 让算法估计保暖、厚度和覆盖范围')
           .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
-        Flex({ wrap: FlexWrap.Wrap }) {
+        Column({ space: 8 }) {
           ChoiceChip({ label: '暂不细分', selected: this.draftSubtypeId === '', onChoose: () => this.draftSubtypeId = '' })
-          ForEach(GARMENT_SUBTYPES.filter((v: GarmentSubtype) => v.category === this.draftCategory), (subtype: GarmentSubtype) => {
-            ChoiceChip({ label: subtype.label, selected: this.draftSubtypeId === subtype.id,
-              onChoose: () => this.draftSubtypeId = subtype.id })
-          }, (subtype: GarmentSubtype) => subtype.id)
+          ForEach(garmentSubtypeGroups(this.draftCategory), (group: GarmentSubtypeGroup) => {
+            Column({ space: 5 }) {
+              Text(group.label).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(group.items.filter((subtype: GarmentSubtype) => subtype.legacy !== true),
+                  (subtype: GarmentSubtype) => {
+                    ChoiceChip({ label: subtype.label, selected: this.draftSubtypeId === subtype.id,
+                      onChoose: () => this.draftSubtypeId = subtype.id })
+                  }, (subtype: GarmentSubtype) => subtype.id)
+              }.width('100%')
+            }.width('100%')
+          }, (group: GarmentSubtypeGroup) => group.id)
         }.width('100%')
         if (this.draftCategory !== 'shoes' && this.draftCategory !== 'accessory') {
           Text('内衬 / 加绒').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')

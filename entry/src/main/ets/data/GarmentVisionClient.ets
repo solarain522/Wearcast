@@ -2,6 +2,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { API_BASE_URL } from './WeatherClient';
+import { findGarmentSubtype } from '../domain/garment-catalog';
 
 /** AI suggestions are never authoritative garment measurements. */
 export interface GarmentVisionSuggestion {
@@ -79,6 +80,7 @@ export class GarmentVisionClient {
       }
       const bounded = (value: number | undefined, max: number): number | undefined =>
         typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max ? value : undefined;
+      if (result.subtypeId && !findGarmentSubtype(result.subtypeId, result.category)) result.subtypeId = '';
       result.warmthUnits = bounded(result.warmthUnits, 12);
       result.bulk = bounded(result.bulk, 12);
       result.breathability = bounded(result.breathability, 1);
