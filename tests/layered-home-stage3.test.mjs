@@ -114,6 +114,7 @@ test('complete real-wardrobe plan is primary over V1 template results and confli
   const page=readFileSync(new URL('../entry/src/main/ets/pages/Index.ets',import.meta.url),'utf8');
   assert.ok(today.includes('if(this.layeredPlan!==null)'));
   assert.ok(!today.includes('if(this.layeredPlan!==null && this.current===null)'));
+  assert.ok(today.includes("this.layeredReason!==''?'当前衣柜暂时无法生成完整穿搭'"));
   assert.ok(page.includes('planLayeredHome(req,this.wardrobeItems,this.homeForecast(),this.v2Personalization)'));
   assert.ok(page.includes('this.refreshLayeredPlan(w)'));
 });
