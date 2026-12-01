@@ -30,8 +30,9 @@ test('cold template bands require long sleeves and outer trousers below 12C',()=
   assert.equal(cool.outfit?.bottoms[0].categoryId,'trousers');
   const freezing=recommend(req({segments:[seg(date,8,9)],temps:()=>0}));
   assert.equal(freezing.outfit?.base[0].categoryId,'thermalBase');
+  assert.equal(freezing.outfit?.base[1].categoryId,'warmMidLayer');
   assert.equal(freezing.outfit?.outer[0].categoryId,'thickOuter');
-  assert.equal(freezing.outfit?.bottoms[0].categoryId,'warmTrousers');
+  assert.deepEqual(freezing.outfit?.bottoms.map(x=>x.categoryId),['thermalLeggings','trousers']);
 });
 test('Freezing template includes thermal underwear, a mid-layer, autumn leggings and outer trousers',()=>{
   const r=recommend(req({segments:[seg(date,8,9)],temps:()=>0}));
