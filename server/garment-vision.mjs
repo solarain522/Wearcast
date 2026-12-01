@@ -3,7 +3,6 @@
 // windproof/rainproof safety flags. Users must review before saving metadata.
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
-const visionWindows = new Map();
 let inFlight = 0;
 const CATEGORIES = new Set(['top','outer','bottom','shoes','accessory']);
 const WARMTH = new Set(['薄款','适中','厚款']);
@@ -67,13 +66,6 @@ async function readJson(req) {
   try{ data=JSON.parse(Buffer.concat(buffers).toString('utf8')); }catch{throw new Error('INVALID_JSON');}
   if(!data || typeof data!=='object')throw new Error('INVALID_JSON');
   return data;
-}
-function rateLimit(ip) {
-  const now=Date.now();let record=visionWindows.get(ip);
-  if(!record||record.until<=now)record={until:now+3600000,count:0};
-  record.count++;visionWindows.set(ip,record);
-  if(visionWindows.size>5000)for(const [key,val] of visionWindows)if(val.until<=now)visionWindows.delete(key);
-  return record.count<=8;
 }
 function extractContent(response) {
   const content=response?.choices?.[0]?.message?.content;
@@ -190,9 +182,8 @@ export async function recognizeGarment(imageUrl, fetcher=fetch, requestId='unkno
     throw error;
   } finally {clearTimeout(timer);}
 }
-export async function handleVision(req,res,requestId,respond,sendError,ip) {
+export async function handleVision(req,res,requestId,respond,sendError) {
   if(!visionEnabled())return sendError(res,requestId,'VISION_NOT_CONFIGURED',503,'衣物识别服务尚未启用',false);
-  if(!rateLimit(ip))return sendError(res,requestId,'VISION_RATE_LIMITED',429,'衣物识别每小时最多使用 8 次',true);
   if(inFlight>=2)return sendError(res,requestId,'VISION_BUSY',429,'识别繁忙，请稍后重试',true);
   inFlight++;
   try {
