@@ -313,7 +313,9 @@ export struct TodayOverview {
           .border({width:1,color:UI_COLOR_BORDER})
       }
 
-      if(this.layeredPlan!==null) {
+      // V4's weather-band/template recommendation is the home-screen source of truth.
+      // Keep the V2 relative-warmth planner out of the primary slot while V1/V4 has a result.
+      if(this.layeredPlan!==null && this.current===null) {
         LayeredPlanCard({
           plan:this.layeredPlan,wardrobeItems:this.wardrobeItems,
           weatherSource:this.layeredWeatherSource,
