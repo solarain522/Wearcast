@@ -66,7 +66,7 @@ export class GarmentVisionClient {
         header: { 'Content-Type': 'application/json' },
         extraData: JSON.stringify({ dataUrl: dataUrl }),
         expectDataType: http.HttpDataType.STRING,
-        connectTimeout: 15000, readTimeout: 25000
+        connectTimeout: 15000, readTimeout: 55000
       });
       let body: VisionResponse;
       try { body = JSON.parse(String(response.result)) as VisionResponse; }
