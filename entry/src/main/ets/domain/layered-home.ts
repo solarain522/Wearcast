@@ -24,7 +24,7 @@ function validForecast(req: RecommendRequest, forecast: WeatherEnvelope | null):
   if (!Number.isFinite(fetched) || !Number.isFinite(now) ||
     fetched - now > 5 * 60000 || now - fetched > 180 * 60000) return false;
   // A seven-day forecast may only partially cover today's weather. Only use it
-  // when every remaining outdoor segment is covered at every hourly boundary.
+  // when every remaining outdoor or conservatively-outdoor mixed segment is covered.
   for (const segment of req.itinerary.segments) {
     if (segment.environment === 'indoor') continue;
     const start = Math.max(Date.parse(segment.start), now);
