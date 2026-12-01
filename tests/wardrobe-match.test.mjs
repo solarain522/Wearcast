@@ -58,6 +58,27 @@ test('Legacy item names still prevent autumn underwear from being treated as tro
   const clothes=[piece('autumn','bottom','适中',{name:'秋裤'})];
   assert.deepEqual(matchWardrobe(outfit({bottoms:[target]}),clothes)[1].candidateIds,[]);
 });
+test('Thermal underwear and mid-layer are matched to distinct upper-body slots',()=>{
+  const targets=outfit({base:[garment('thermalBase','保暖打底'),garment('warmMidLayer','保暖中间层')]});
+  const clothes=[
+    piece('sweater','top','厚款',{name:'黑灰混色高领绞花毛衣',subtypeId:'sweater',layerRole:'mid'}),
+    piece('base','top','厚款',{name:'保暖内衣上衣',subtypeId:'thermal_top',layerRole:'skin'}),
+    piece('tee','top','厚款',{name:'短袖T恤',subtypeId:'tshirt'})
+  ];
+  const slots=matchWardrobe(targets,clothes);
+  assert.deepEqual(slots[0].candidateIds,['base']);
+  assert.deepEqual(slots[1].candidateIds,['sweater']);
+});
+test('Autumn leggings pair with jeans instead of replacing outer trousers',()=>{
+  const targets=outfit({bottoms:[garment('thermalLeggings','秋裤'),garment('trousers','牛仔裤')]});
+  const clothes=[
+    piece('autumn','bottom','厚款',{name:'秋裤',subtypeId:'thermal_leggings',layerRole:'lowerBase'}),
+    piece('jeans','bottom','适中',{name:'牛仔裤',subtypeId:'jeans',layerRole:'lowerOuter'})
+  ];
+  const slots=matchWardrobe(targets,clothes);
+  assert.deepEqual(slots[0].candidateIds,['autumn']);
+  assert.deepEqual(slots[1].candidateIds,['jeans']);
+});
 test('Swappable candidate IDs preserve wardrobe order',()=>{
   const r=matchWardrobe(outfit(),[
     piece('white','top','薄款'),piece('blue','top','薄款'),piece('black','top','适中')
