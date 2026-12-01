@@ -46,10 +46,19 @@ function longSleeveEvidence(item:WardrobeClothing):boolean {
     (item.armCoverage!==undefined&&item.armCoverage>=0.85) ||
     /袖长\s*[:：]\s*长袖|长袖/.test(text);
 }
+function itemText(item:WardrobeClothing):string {return (item.name||'')+' '+(item.note||'');}
 function isThermalLowerBase(item:WardrobeClothing):boolean {
-  const text=(item.name||'')+' '+(item.note||'');
   return item.layerRole==='lowerBase'||item.subtypeId==='thermal_leggings'||
-    /秋裤|秋衣裤|保暖内搭/.test(text);
+    /秋裤|秋衣裤|保暖内搭/.test(itemText(item));
+}
+function isThermalUpperBase(item:WardrobeClothing):boolean {
+  return item.layerRole==='skin'||item.subtypeId==='thermal_top'||
+    /保暖内衣|发热衣|保暖打底/.test(itemText(item));
+}
+function isMidUpper(item:WardrobeClothing):boolean {
+  return item.layerRole==='mid'||
+    ['knit_top','sweater','sweatshirt','hoodie'].includes(item.subtypeId||'')||
+    /毛衣|针织|卫衣|抓绒上衣|开衫/.test(itemText(item));
 }
 function eligible(item: WardrobeClothing, garment: Garment, role: string): boolean {
   const category = role === 'base' ? 'top' : role === 'outer' ? 'outer' :
@@ -57,18 +66,28 @@ function eligible(item: WardrobeClothing, garment: Garment, role: string): boole
   if (item.status === 'unavailable' || item.category !== category) return false;
   const id = garment.categoryId;
   if(role==='base') {
-    if((id==='longSleeve'||id==='thermalBase')&&shortSleeveEvidence(item))return false;
-    if(id==='shortSleeve'&&longSleeveEvidence(item))return false;
+    if(id==='shortSleeve') {
+      if(!shortSleeveEvidence(item)||isMidUpper(item)||isThermalUpperBase(item))return false;
+    } else if(id==='longSleeve') {
+      if(!longSleeveEvidence(item)||isMidUpper(item)||isThermalUpperBase(item))return false;
+    } else if(id==='thermalBase') {
+      if(!isThermalUpperBase(item))return false;
+    } else if(id==='warmMidLayer') {
+      if(!isMidUpper(item))return false;
+    }
   }
-  // V4 bottom slots describe trousers worn outside. Thermal leggings remain
-  // underwear even when their warmth label is "厚款".
-  if(role==='bottoms'&&isThermalLowerBase(item))return false;
+  if(role==='bottoms') {
+    if(id==='thermalLeggings'&&!isThermalLowerBase(item))return false;
+    if(id!=='thermalLeggings'&&isThermalLowerBase(item))return false;
+  }
   if (id === 'shortSleeve' || id === 'lightTrousers' || id === 'thinOuter') {
     if (item.warmth !== '薄款') return false;
   } else if (id === 'longSleeve' || id === 'trousers' || id === 'mediumOuter') {
     if (item.warmth !== '适中') return false;
-  } else if (id === 'thermalBase' || id === 'warmTrousers' || id === 'thickOuter') {
+  } else if (id === 'thermalBase' || id === 'thermalLeggings' || id === 'warmTrousers' || id === 'thickOuter') {
     if (item.warmth !== '厚款') return false;
+  } else if (id === 'warmMidLayer') {
+    if (item.warmth === '薄款') return false;
   } else if (id === 'windproofOuter' || id === 'rainShellOuter') {
     if (item.warmth !== '薄款' && item.warmth !== '适中') return false;
   }
