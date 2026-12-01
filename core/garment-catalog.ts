@@ -157,6 +157,29 @@ export function findGarmentSubtype(id:string|undefined,category:string):GarmentS
   if(!id) return undefined;
   return GARMENT_SUBTYPES.find((x:GarmentSubtype)=>x.id===id&&x.category===category);
 }
+
+/** High-confidence name aliases for common garment names. Explicit subtype
+ * selections always win; ambiguous names are deliberately left unclassified. */
+export function inferGarmentSubtype(category:string,name:string):string|undefined {
+  if(category!=='bottom') return undefined;
+  const value=name.replace(/\\s+/g,'').toLowerCase();
+  const aliases:{id:string;terms:string[]}[]=[
+    {id:'padded_pants',terms:['滑雪保暖裤','夹棉裤','羽绒裤','棉裤','paddedpants','insulatedpants']},
+    {id:'thermal_leggings',terms:['保暖打底裤','保暖内搭','秋裤','thermalle ggings','longjohns']},
+    {id:'fleece_pants',terms:['抓绒裤','加绒裤','fleecepants']},
+    {id:'softshell_pants',terms:['软壳裤','softshellpants']},
+    {id:'shell_pants',terms:['硬壳裤','雨裤','rainpants','hardshellpants']},
+    {id:'ski_pants',terms:['滑雪裤','skipants']},
+    {id:'jeans',terms:['牛仔裤','jeans']},
+    {id:'corduroy',terms:['灯芯绒裤','corduroypants']},
+    {id:'sweatpants',terms:['棉运动裤','卫裤','运动裤','sweatpants','joggers']},
+    {id:'chinos',terms:['休闲棉质长裤','卡其裤','chinos']}
+  ];
+  for(const entry of aliases) {
+    if(entry.terms.some(term=>value.includes(term))&&findGarmentSubtype(entry.id,category)) return entry.id;
+  }
+  return undefined;
+}
 export function garmentSubtypeLabel(id:string|undefined,category:string):string {
   const t=findGarmentSubtype(id,category);
   return t?t.label:'未细分';
