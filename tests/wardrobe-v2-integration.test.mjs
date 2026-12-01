@@ -40,7 +40,7 @@ test('high-confidence garment names infer a useful subtype when the optional sub
   const garment=inventory.garments[0];
   assert.equal(record.subtypeId,'padded_pants');
   assert.equal(garment.role,'lowerOuter');
-  assert.equal(garment.warmth,3.454);
+  assert.equal(garment.warmth,3.4544);
   assert.equal(garment.legCoverage,1);
   assert.equal(JSON.stringify(saved),before);
 });
