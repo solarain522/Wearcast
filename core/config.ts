@@ -45,7 +45,7 @@ export const TEMPLATES: OutfitTemplate[] = [
   { id:'O1', base:'longSleeve', bottom:'trousers', outer:'', min:1,max:1 },
   { id:'O2', base:'shortSleeve', bottom:'trousers', outer:'thinOuter', min:0,max:2 },
   { id:'O3', base:'longSleeve', bottom:'trousers', outer:'thinOuter', min:1,max:2 },
-  { id:'O4', base:'longSleeve', bottom:'trousers', outer:'mediumOuter', min:1,max:3 },
+  { id:'O4', base:'longSleeve', bottom:'trousers', bottomLayers:['thermalLeggings','trousers'], outer:'mediumOuter', min:1,max:3 },
   { id:'O5', base:'shortSleeve', bottom:'trousers', outer:'mediumOuter', min:0,max:3 },
   { id:'O6', base:'thermalBase', bottom:'trousers', baseLayers:['thermalBase','warmMidLayer'],
     bottomLayers:['thermalLeggings','trousers'], outer:'thickOuter', min:2,max:4 }
