@@ -65,8 +65,9 @@ test('different city, mode or expired forecast never overwrites current city wea
   }
 });
 
-test('partial extended forecast does not silently remove hourly coverage',()=>{
+test('partial extended forecast does not silently remove hourly coverage for mixed activities',()=>{
   const req=request(),extended=weather();
+  req.itinerary.segments[0].environment='mixed';
   req.itinerary.segments[0].end='2026-12-01T09:00:00+08:00';
   req.weather.hourly.push({time:end,temperatureC:11,windSpeedMs:2,
     precipitationProbability:0,precipitationMm:0});
