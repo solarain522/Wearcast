@@ -1,4 +1,4 @@
-import {findGarmentSubtype, GARMENT_LININGS} from './garment-catalog';
+import {findGarmentSubtype, inferGarmentSubtype, GARMENT_LININGS} from './garment-catalog';
 import {upgradeWardrobe} from './layering';
 import {LayerGarment, LayerRole, LegacyWardrobeItem, Zone} from './layered-types';
 
@@ -55,8 +55,10 @@ export function prepareWardrobeForV2(items:LegacyWardrobeItem[]):WardrobeV2Inven
       skippedCount++;
       continue; // Accessories are stored safely, but V2 has no accessory comfort model yet.
     }
-    const subtype=raw.subtypeId && findGarmentSubtype(raw.subtypeId,raw.category)?raw.subtypeId:undefined;
-    if(raw.subtypeId && !subtype)warnings.push(raw.name+' 的衣物细分类无效，已按基础厚度估算');
+    const explicitSubtype=raw.subtypeId && findGarmentSubtype(raw.subtypeId,raw.category)?raw.subtypeId:undefined;
+    const inferredSubtype=explicitSubtype?undefined:inferGarmentSubtype(raw.category,raw.name);
+    const subtype=explicitSubtype||inferredSubtype;
+    if(raw.subtypeId && !explicitSubtype)warnings.push(raw.name+' 的衣物细分类无效，已按基础厚度估算');
     const validLining=raw.liningId && GARMENT_LININGS.some(l=>l.id===raw.liningId)?raw.liningId:undefined;
     if(raw.liningId&&!validLining)warnings.push(raw.name+' 的内衬种类无效，已按无内衬估算');
     const role=raw.layerRole && WARDROBE_ROLE_CHOICES.some(r=>r.category===raw.category&&r.id===raw.layerRole)?
