@@ -74,7 +74,8 @@ test('V2 subtype, lining, advanced parameters and user-verified flags reach the 
       armCoverage:1,windproof:true,rainproof:false,status:'ready'}];
   const output=prepareWardrobeForV2(input);
   const coat=output.garments.find(g=>g.id==='coat');
-  assert.equal(coat.warmth,4.6);
+  assert.equal(coat.warmth,4.6*8/12);
+  assert.equal(output.records.find(g=>g.id==='coat').warmthUnits,4.6);
   assert.equal(coat.bulk,2.1);
   assert.equal(coat.carryUnits,2.4);
   assert.equal(coat.maxInnerBulk,6);
@@ -83,6 +84,43 @@ test('V2 subtype, lining, advanced parameters and user-verified flags reach the 
   assert.equal(coat.windproof,true);
   assert.equal(coat.rainproof,false);
   assert.equal(coat.role,'insulation');
+});
+
+test('manual 0-12 warmth is calibrated by body zone while saved values remain unchanged',()=>{
+  const input=[
+    {...old('top','top'),warmthUnits:7},
+    {...old('cotton','bottom'),name:'棉裤',warmthUnits:7,bulk:6,legCoverage:1},
+    {...old('shoes','shoes'),warmthUnits:7}
+  ];
+  const before=JSON.stringify(input);
+  const inventory=prepareWardrobeForV2(input);
+  assert.equal(inventory.records.find(g=>g.id==='top').warmthUnits,7);
+  assert.equal(inventory.records.find(g=>g.id==='cotton').warmthUnits,7);
+  assert.equal(inventory.records.find(g=>g.id==='shoes').warmthUnits,7);
+  assert.equal(inventory.garments.find(g=>g.id==='top').warmth,7*8/12);
+  const cotton=inventory.garments.find(g=>g.id==='cotton');
+  assert.equal(cotton.warmth,7*4.5/12);
+  assert.equal(cotton.bulk,6);
+  assert.equal(cotton.legCoverage,1);
+  assert.equal(inventory.garments.find(g=>g.id==='shoes').warmth,7*3.2/12);
+  assert.equal(JSON.stringify(input),before);
+});
+
+test('manual warmth 7 cotton pants are selected over ordinary jeans in a cold real-wardrobe plan',()=>{
+  const req=request();
+  req.weather.hourly[0].temperatureC=0;
+  const items=[
+    {...old('base','top','薄款'),name:'长袖打底',subtypeId:'long_tee'},
+    {...old('mid','top','适中'),name:'毛衣',subtypeId:'sweater'},
+    {...old('coat','outer','厚款'),name:'长款羽绒服',subtypeId:'long_down_coat'},
+    {...old('cotton','bottom','厚款'),name:'棉裤',warmthUnits:7,bulk:6,legCoverage:1},
+    {...old('jeans','bottom','适中'),name:'牛仔裤',subtypeId:'jeans'},
+    {...old('boots','shoes','厚款'),name:'保暖靴',subtypeId:'winter_boots'}
+  ];
+  const result=planFromLocalWardrobe(req,items);
+  assert.ok(result.plan,JSON.stringify(result.warnings));
+  assert.ok(result.plan.initialWornIds.includes('cotton'));
+  assert.ok(!result.plan.initialWornIds.includes('jeans'));
 });
 
 test('invalid saved metadata falls back safely without changing saved JSON',()=>{

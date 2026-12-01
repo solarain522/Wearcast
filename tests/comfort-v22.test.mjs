@@ -32,6 +32,23 @@ test('Exposed legs cause local discomfort independent of torso warmth',()=>{
   assert.ok(comfort({temperatureC:-8},shorts).regionalDiscomfort.legs>
     comfort({temperatureC:-8},base).regionalDiscomfort.legs);
 });
+test('Manual 0-12 warmth uses per-zone model scales and preserves warm-weather discrimination',()=>{
+  const cotton=upgradeWardrobe([{
+    id:'cotton',name:'棉裤',category:'bottom',warmth:'厚款',
+    warmthUnits:7,bulk:6,legCoverage:1
+  }]);
+  const jeans=upgradeWardrobe([{
+    id:'jeans',name:'牛仔裤',category:'bottom',warmth:'适中',subtypeId:'jeans'
+  }]);
+  assert.equal(cotton[0].warmth,2.625);
+  const coldCotton=comfort({temperatureC:0},cotton);
+  const coldJeans=comfort({temperatureC:0},jeans);
+  assert.ok(coldCotton.regionalDiscomfort.legs<coldJeans.regionalDiscomfort.legs);
+  const warmCotton=comfort({temperatureC:24},cotton);
+  const warmJeans=comfort({temperatureC:24},jeans);
+  assert.ok(warmCotton.regionalDiscomfort.legs>warmJeans.regionalDiscomfort.legs);
+});
+
 test('Wind reduces unprotected effective upper insulation',()=>{
   const cold=comfort({temperatureC:2,windSpeedMs:0});
   const windy=comfort({temperatureC:2,windSpeedMs:12});

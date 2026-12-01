@@ -513,7 +513,7 @@ export struct WardrobePage {
           .borderRadius(UI_CONTROL_RADIUS).width('100%')
           .onClick(() => this.showV2Advanced = !this.showV2Advanced)
         if (this.showV2Advanced && this.draftCategory !== 'accessory') {
-          Text('以下是相对估计量，不是 clo 或实测指标。留空由款式和厚度自动估计。')
+          Text('以下为相对估计量，不是 clo 或实测指标；手动保暖量会按上装、下装、鞋履换算为对应模型刻度。留空由款式和厚度自动估计。')
             .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           Text('相对保暖量（0–12）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
           TextInput({ placeholder: '留空自动估算', text: this.draftWarmthUnits })

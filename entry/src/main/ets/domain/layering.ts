@@ -23,6 +23,15 @@ export function layerCompare(a: LayerGarment, b: LayerGarment): number {
 function finiteOr(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isFinite(value) ? value : fallback;
 }
+const WARMTH_INPUT_MAX = 12;
+const ZONE_WARMTH_MAX: {[k: string]: number} = {upper:8,lower:4.5,feet:3.2};
+// Persisted manual values use the wardrobe UI's 0–12 scale. Planner targets use
+// different per-zone scales; catalog defaults are already in model units.
+function calibratedWarmth(value: number | undefined, zone: Zone, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return Math.max(0,fallback);
+  const bounded = Math.max(0,Math.min(WARMTH_INPUT_MAX,value));
+  return bounded * ZONE_WARMTH_MAX[zone] / WARMTH_INPUT_MAX;
+}
 // Defaults reflect only tags explicitly supplied by the user. In particular,
 // we do not infer water or wind protection from item names or photographs.
 export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
@@ -51,7 +60,7 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
       role === 'mid' ? 2.4 : role === 'lowerOuter' ? 2.2 : 1.2;
     result.push({
       id: item.id, name: item.name, zone, role,
-      warmth: Math.max(0,finiteOr(item.warmthUnits,defaults.warmth)),
+      warmth: calibratedWarmth(item.warmthUnits,zone,defaults.warmth),
       bulk: Math.max(0,finiteOr(item.bulk,defaults.bulk)),
       maxInnerBulk: Math.max(0,finiteOr(item.maxInnerBulk,
         item.layerRole===undefined&&defaults.role===role&&defaults.innerCapacity!==undefined?
