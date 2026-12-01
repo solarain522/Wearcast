@@ -72,6 +72,14 @@ test('unavailable items are not selectable and missing zones are reported, not f
   assert.ok(res.warnings.some(w=>w.includes('鞋履')));
 });
 
+test('thermal leggings without an outer lower garment do not satisfy wardrobe completeness',()=>{
+  const input=[old('shirt','top'),{...old('leggings','bottom'),subtypeId:'thermal_leggings'},
+    old('shoes','shoes')];
+  const inventory=prepareWardrobeForV2(input);
+  assert.equal(inventory.canPlan,false);
+  assert.ok(inventory.missingZones.includes('lower'));
+  assert.ok(inventory.warnings.some(w=>w.includes('缺少可外穿下装')));
+});
 test('duplicate ID, malformed category and blank name are skipped',()=>{
   const inv=prepareWardrobeForV2([...wardrobe(),old('shirt','top'),
     {...old('x','bad')},{...old('y','top'),name:''}]);
