@@ -16,6 +16,8 @@ export const CLOTHES: Garment[] = [
   { categoryId:'shortSleeve', label:'短袖打底', requiredAttributes:[] },
   { categoryId:'longSleeve', label:'长袖上衣', requiredAttributes:[] },
   { categoryId:'thermalBase', label:'保暖打底', requiredAttributes:[] },
+  { categoryId:'warmMidLayer', label:'保暖中间层', requiredAttributes:[] },
+  { categoryId:'thermalLeggings', label:'秋裤 / 保暖裤装内搭', requiredAttributes:[] },
   { categoryId:'thinOuter', label:'轻薄外套', requiredAttributes:[] },
   { categoryId:'windproofOuter', label:'挡风外套', requiredAttributes:['挡风'] },
   { categoryId:'rainShellOuter', label:'防雨挡风外套', requiredAttributes:['挡风','防雨'] },
@@ -34,7 +36,10 @@ export function garment(id: string): Garment {
   for (let i=0;i<CLOTHES.length;i++) { if (CLOTHES[i].categoryId === id) return CLOTHES[i]; }
   return { categoryId: id, label: id, requiredAttributes: [] };
 }
-export interface OutfitTemplate { id: string; base: string; bottom: string; min: number; max: number; outer: string }
+export interface OutfitTemplate {
+  id: string; base: string; bottom: string; min: number; max: number; outer: string;
+  baseLayers?: string[]; bottomLayers?: string[];
+}
 export const TEMPLATES: OutfitTemplate[] = [
   { id:'O0', base:'shortSleeve', bottom:'lightTrousers', outer:'', min:0,max:0 },
   { id:'O1', base:'longSleeve', bottom:'trousers', outer:'', min:1,max:1 },
@@ -42,5 +47,6 @@ export const TEMPLATES: OutfitTemplate[] = [
   { id:'O3', base:'longSleeve', bottom:'trousers', outer:'thinOuter', min:1,max:2 },
   { id:'O4', base:'longSleeve', bottom:'trousers', outer:'mediumOuter', min:1,max:3 },
   { id:'O5', base:'shortSleeve', bottom:'trousers', outer:'mediumOuter', min:0,max:3 },
-  { id:'O6', base:'thermalBase', bottom:'warmTrousers', outer:'thickOuter', min:2,max:4 }
+  { id:'O6', base:'thermalBase', bottom:'trousers', baseLayers:['thermalBase','warmMidLayer'],
+    bottomLayers:['thermalLeggings','trousers'], outer:'thickOuter', min:2,max:4 }
 ];
