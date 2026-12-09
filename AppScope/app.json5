@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.example.wearcast",
+    "bundleName": "com.wearcast.app",
     "vendor": "Wearcast Team",
     "versionCode": 1,
     "versionName": "0.1.0",
