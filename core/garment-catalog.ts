@@ -1,5 +1,9 @@
 import {LayerRole} from './layered-types';
 
+// Heuristic thresholds for distinguishing short/open cuts, not insulation ratings.
+export const LONG_LIMB_COVERAGE=0.7;
+export const CLOSED_SHOE_COVERAGE=0.6;
+
 // Baselines are relative heuristics for outfit planning, not measured clo or
 // certified product properties. Names and photos never prove rain/wind protection.
 export interface GarmentSubtype {
@@ -161,8 +165,21 @@ export function findGarmentSubtype(id:string|undefined,category:string):GarmentS
 /** High-confidence name aliases for common garment names. Explicit subtype
  * selections always win; ambiguous names are deliberately left unclassified. */
 export function inferGarmentSubtype(category:string,name:string):string|undefined {
+  const value=name.replace(/\s+/g,'').toLowerCase();
+  if(category==='top') {
+    // Prefer a specific garment name to its sleeve length (e.g. 长袖毛衣).
+    if(/保暖内衣|保暖打底|秋衣|发热衣/.test(value)) return 'thermal_top';
+    if(value.includes('高领毛衣')) return 'turtleneck';
+    if(value.includes('毛衣')) return 'sweater';
+    if(value.includes('连帽卫衣')) return 'hoodie';
+    if(value.includes('卫衣')) return 'sweatshirt';
+    if(value.includes('衬衫')) return 'shirt';
+    // “厚长袖” alone could be a sweatshirt; don't downgrade it to a tee.
+    if(value==='长袖'||/长袖(t恤|上衣|打底|t-shirt|tee)$/.test(value)) return 'long_tee';
+    if(/短袖(t恤|上衣|打底|t-shirt|tee)?$/.test(value)) return 'tshirt';
+    return undefined;
+  }
   if(category!=='bottom') return undefined;
-  const value=name.replace(/\\s+/g,'').toLowerCase();
   const aliases:{id:string;terms:string[]}[]=[
     {id:'padded_pants',terms:['滑雪保暖裤','夹棉裤','羽绒裤','棉裤','paddedpants','insulatedpants']},
     {id:'thermal_leggings',terms:['保暖打底裤','保暖内搭','秋裤','thermalleggings','longjohns']},
@@ -170,6 +187,7 @@ export function inferGarmentSubtype(category:string,name:string):string|undefine
     {id:'softshell_pants',terms:['软壳裤','softshellpants']},
     {id:'shell_pants',terms:['硬壳裤','雨裤','rainpants','hardshellpants']},
     {id:'ski_pants',terms:['滑雪裤','skipants']},
+    {id:'shorts',terms:['短裤','shorts']},
     {id:'jeans',terms:['牛仔裤','jeans']},
     {id:'corduroy',terms:['灯芯绒裤','corduroypants']},
     {id:'sweatpants',terms:['棉运动裤','卫裤','运动裤','sweatpants','joggers']},

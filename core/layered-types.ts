@@ -16,6 +16,7 @@ export interface LayerGarment {
   name: string;
   zone: Zone;
   role: LayerRole;
+  isOuter?: boolean; // A jacket can be a mid layer, but cannot replace the shirt under it.
   warmth: number; // per-zone calibrated RELATIVE model units, not clo
   bulk: number;
   maxInnerBulk: number;

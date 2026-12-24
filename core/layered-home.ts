@@ -75,11 +75,14 @@ export function planLayeredHome(req: RecommendRequest, items: LegacyWardrobeItem
   let partial: PartialUpperPlan | null = null;
   if (!result.inventory.canPlan && result.inventory.garments.some(g => g.zone === 'upper')) {
     const adapted = adaptV1ToLayered(adaptedReq, result.inventory.records, options);
+    for (const warning of adapted.warnings) {
+      if (!result.warnings.includes(warning)) result.warnings.push(warning);
+    }
     if (adapted.request) partial = planPartialUpper(adapted.request);
   }
   if (!result.plan || result.plan.status === 'unavailable' || result.plan.timeline.length === 0) {
     return { plan: null, partial,
-      reason: firstReason(result.warnings, '当前条件下暂不能生成完整穿搭，已保留基础建议'),
+      reason: result.plan?.warnings[0] || firstReason(result.warnings, '当前条件下暂不能生成完整穿搭，已保留基础建议'),
       warnings: result.warnings, weatherSource: source };
   }
   // The card renders plan.warnings; preserve adapter/inventory caveats there too.

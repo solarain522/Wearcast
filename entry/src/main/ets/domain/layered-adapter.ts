@@ -1,5 +1,6 @@
 import {RecommendRequest, HourlyWeather} from './models';
 import {prepareWardrobeForV2} from './wardrobe-v2';
+import {excludedByCategory} from './wardrobe-match';
 import {GarmentCalibrationProfile, LegacyWardrobeItem, PlanRequest, PlanScene, PlannerPreference, ThermalCalibration} from './layered-types';
 
 export interface LayeredAdapterResult {
@@ -126,8 +127,10 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
     calibration:options.thermalCalibration
   };
   const inventory=prepareWardrobeForV2(wardrobe);
+  const blocked=new Set([...(req.profile.excludedCategories??[]),...(req.today?.excludedCategories??[])]);
+  const excludedIds=inventory.records.filter(item=>excludedByCategory(item,blocked)).map(item=>item.id);
   warnings.push(...inventory.warnings);
   warnings.push('背包容量及室内温度可能基于默认估计，建议用户确认');
   return {request:{schemaVersion:2,garments:inventory.garments,scenes,preference,
-    excludedIds:[],garmentCalibration:options.garmentCalibration},warnings};
+    excludedIds,garmentCalibration:options.garmentCalibration},warnings};
 }

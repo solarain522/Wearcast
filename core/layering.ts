@@ -1,5 +1,5 @@
 import {LayerGarment, LayerRole, LegacyWardrobeItem, Zone} from './layered-types';
-import {estimateGarmentDefaults} from './garment-catalog';
+import {estimateGarmentDefaults,LONG_LIMB_COVERAGE} from './garment-catalog';
 
 const ROLE_ZONE: {[k: string]: Zone} = {
   skin: 'upper', base: 'upper', mid: 'upper', insulation: 'upper', shell: 'upper',
@@ -8,10 +8,6 @@ const ROLE_ZONE: {[k: string]: Zone} = {
 const ROLE_ORDER: {[k: string]: number} = {
   skin: 0, base: 1, mid: 2, insulation: 3, shell: 4,
   lowerBase: 0, lowerOuter: 1, lowerShell: 2, shoes: 0
-};
-const ROLE_LIMIT: {[k: string]: number} = {
-  skin: 1, base: 2, mid: 3, insulation: 2, shell: 1,
-  lowerBase: 1, lowerOuter: 1, lowerShell: 1, shoes: 1
 };
 export function layerOrder(g: LayerGarment): number { return ROLE_ORDER[g.role]; }
 export function layerCompare(a: LayerGarment, b: LayerGarment): number {
@@ -59,7 +55,7 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
       role === 'insulation' ? 3.8 : role === 'shoes' ? 0 :
       role === 'mid' ? 2.4 : role === 'lowerOuter' ? 2.2 : 1.2;
     result.push({
-      id: item.id, name: item.name, zone, role,
+      id: item.id, name: item.name, zone, role, isOuter: item.category === 'outer',
       warmth: calibratedWarmth(item.warmthUnits,zone,defaults.warmth),
       bulk: Math.max(0,finiteOr(item.bulk,defaults.bulk)),
       maxInnerBulk: Math.max(0,finiteOr(item.maxInnerBulk,
@@ -87,21 +83,27 @@ export function upgradeWardrobe(items: LegacyWardrobeItem[]): LayerGarment[] {
 // A too-tight outer item cannot be worn over a bulky inner ensemble.
 export function compatibleZone(items: LayerGarment[], zone: Zone): boolean {
   if (items.length === 0) return false;
-  const counts: {[k: string]: number} = {};
+  const roles = new Set<LayerRole>();
   const sorted = items.slice().sort(layerCompare);
   let innerBulk = 0;
   for (const g of sorted) {
     if (g.zone !== zone || ROLE_ZONE[g.role] !== zone) return false;
-    counts[g.role] = (counts[g.role] || 0) + 1;
-    if (counts[g.role] > ROLE_LIMIT[g.role]) return false;
+    if (roles.has(g.role)) return false;
+    roles.add(g.role);
     if (g.maxInnerBulk + 1e-9 < innerBulk) return false;
     innerBulk += g.bulk;
   }
+  // Keep a real top underneath outerwear, including jackets tagged as mid.
+  // A skin layer can sit under another layer, but is not an outfit on its own.
+  if(zone==='upper') {
+    if(items.length===1 && roles.has('skin')) return false;
+    if(items.every(g=>g.isOuter ?? (g.role==='shell'||g.role==='insulation'))) return false;
+    if(roles.has('skin') && items.some(g=>g.role==='base' && (g.armCoverage??1)<LONG_LIMB_COVERAGE)) return false;
+  }
   // Thermal leggings/base layers are underwear: they cannot satisfy a complete
   // lower-body outfit alone. Shell trousers are a valid outer layer.
-  if(zone==='lower' && counts.lowerBase>0 &&
-    (counts.lowerOuter||0)+(counts.lowerShell||0)===0) return false;
-  // Lower outer garments and shoes may not be duplicated.
+  if(zone==='lower' && roles.has('lowerBase') &&
+    !items.some(g=>g.role!=='lowerBase' && (g.legCoverage??1)>=LONG_LIMB_COVERAGE)) return false;
   return true;
 }
 

@@ -1,4 +1,5 @@
 import { Outfit, Garment } from './models';
+import {CLOSED_SHOE_COVERAGE,findGarmentSubtype,inferGarmentSubtype,LONG_LIMB_COVERAGE} from './garment-catalog';
 
 // A small deterministic matching layer. Weather/itinerary safety rules continue
 // to live in recommend.ts; this module NEVER changes the generated outfit.
@@ -18,6 +19,8 @@ export interface WardrobeClothing {
   subtypeId?: string;
   layerRole?: string;
   armCoverage?: number;
+  legCoverage?: number;
+  footCoverage?: number;
   name?: string;
   note?: string;
 }
@@ -60,6 +63,37 @@ function isMidUpper(item:WardrobeClothing):boolean {
     ['knit_top','sweater','sweatshirt','hoodie'].includes(item.subtypeId||'')||
     /毛衣|针织|卫衣|抓绒上衣|开衫/.test(itemText(item));
 }
+// Exclusions describe the garment, not whether it happens to fit a V1 template.
+// In particular, a thick long-sleeved tee is still a long-sleeved tee.
+export function excludedByCategory(item:WardrobeClothing,excluded:Set<string>):boolean {
+  if(!excluded.size) return false;
+  const subtype=findGarmentSubtype(item.subtypeId,item.category);
+  const role=item.layerRole??subtype?.role;
+  if(item.category==='top') {
+    if(role==='skin'||(!role&&isThermalUpperBase(item))) return excluded.has('thermalBase');
+    if(role==='mid'||(!role&&isMidUpper(item))) return excluded.has('warmMidLayer');
+    const coverage=item.armCoverage??subtype?.coverage;
+    if(coverage!==undefined) return excluded.has(coverage<LONG_LIMB_COVERAGE?'shortSleeve':'longSleeve');
+    return (excluded.has('shortSleeve')&&shortSleeveEvidence(item))||
+      (excluded.has('longSleeve')&&longSleeveEvidence(item));
+  }
+  if(item.category==='outer') {
+    const thickness=item.warmth==='厚款'?'thickOuter':item.warmth==='薄款'?'thinOuter':'mediumOuter';
+    return excluded.has(thickness)||(excluded.has('windproofOuter')&&item.windproof===true)||
+      (excluded.has('rainShellOuter')&&item.windproof===true&&item.rainproof===true);
+  }
+  if(item.category==='bottom') {
+    if(role==='lowerBase'||(!role&&isThermalLowerBase(item))) return excluded.has('thermalLeggings');
+    if(['shorts','bermuda','culottes','short_skirt','long_skirt','pleated_skirt','denim_skirt']
+      .includes(item.subtypeId||'')) return false;
+    return excluded.has(item.warmth==='薄款'?'lightTrousers':item.warmth==='厚款'?'warmTrousers':'trousers');
+  }
+  if(item.category==='shoes') {
+    if(item.subtypeId==='sandals'||item.subtypeId==='slippers') return false;
+    return excluded.has('closedShoes')||(excluded.has('rainSuitableShoes')&&item.rainReady===true);
+  }
+  return false;
+}
 function eligible(item: WardrobeClothing, garment: Garment, role: string): boolean {
   const category = role === 'base' ? 'top' : role === 'outer' ? 'outer' :
     role === 'bottoms' ? 'bottom' : 'shoes';
@@ -79,6 +113,12 @@ function eligible(item: WardrobeClothing, garment: Garment, role: string): boole
   if(role==='bottoms') {
     if(id==='thermalLeggings'&&!isThermalLowerBase(item))return false;
     if(id!=='thermalLeggings'&&isThermalLowerBase(item))return false;
+    // A failed cold-weather plan must not reintroduce shorts as V1 long trousers.
+    const subtype=item.subtypeId||inferGarmentSubtype('bottom',item.name||'');
+    if((item.legCoverage??findGarmentSubtype(subtype,'bottom')?.coverage??1)<LONG_LIMB_COVERAGE)return false;
+  }
+  if(role==='footwear' && (item.footCoverage??findGarmentSubtype(item.subtypeId,'shoes')?.coverage??1)<CLOSED_SHOE_COVERAGE) {
+    return false;
   }
   if (id === 'shortSleeve' || id === 'lightTrousers' || id === 'thinOuter') {
     if (item.warmth !== '薄款') return false;
