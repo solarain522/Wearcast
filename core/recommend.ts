@@ -224,13 +224,15 @@ export function recommend(req:RecommendRequest):Recommendation {
     conflicts.push({code:'NO_FEASIBLE_OUTFIT',text:'当前禁穿类别排除了所有可用搭配，请调整排除项',fields:['profile.excludedCategories','today.excludedCategories']});
     return empty(req,'conflict',dataStatus,warnings,conflicts);
   }
-  const hasCold=needs.some(n=>n.demandHigh!==null && n.demandHigh>=2);
-  const coldCandidate=candidates.find(c=>c.outerId!=='' && c.gap===0);
-  if(hasCold && !coldCandidate) {
+  // A warm office can make the fixed base too warm without invalidating
+  // the outerwear needed for a freezing commute. Never sacrifice the cold
+  // segment to obtain a smaller total gap, or override explicit exclusions.
+  const maxDemand=Math.max(...needs.map(n=>n.demandHigh??0));
+  const winner=maxDemand>=2?candidates.find(c=>c.outerId!==''&&c.max>=maxDemand):candidates[0];
+  if(!winner) {
     conflicts.push({code:'OUTER_REQUIRED',text:'有时段需要较强保暖，但当前排除项或模板无法提供适用外层',fields:['today.excludedCategories','profile.excludedCategories']});
     return empty(req,'conflict',dataStatus,warnings,conflicts);
   }
-  const winner=candidates[0];
   const anyWind=needs.some(n=>n.wind);const anyGust=needs.some(n=>n.gust);const anyRain=needs.some(n=>n.rain);
   const anySnow=needs.some(n=>n.snow);const anyHumidity=needs.some(n=>n.highHumidity);const anyUV=needs.some(n=>n.highUV);
   const apparentUsed=needs.some(n=>n.apparentUsed);

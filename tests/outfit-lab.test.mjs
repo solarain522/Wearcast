@@ -4,6 +4,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {planLayeredHome} from '../build/core/layered-home.js';
 import {adaptV1ToLayered} from '../build/core/layered-adapter.js';
 import {recommend} from '../build/core/recommend.js';
+import {matchWardrobe} from '../build/core/wardrobe-match.js';
 import {GARMENT_SUBTYPES} from '../build/core/garment-catalog.js';
 import {emptyV2Personalization,recordV2Thermal,undoLastV2Thermal} from '../build/core/personalization-v2.js';
 import {validateSegments,validateWeather} from '../build/core/validation.js';
@@ -222,4 +223,114 @@ test('真实首页：风雨、雪、UV、体感温度回退与排除条件',asyn
   assert.equal(plan.timeline[0].comfort.effectiveTemperatureC,6);
   assert.ok(plan.timeline[0].comfort.protectionPenalty>0);
   for(const word of ['UV','体感','防雨']) assert.ok(plan.warnings.some(w=>w.includes(word)));
+});
+
+test('天气、行程和携带策略交叉扫描：不让缺方案被当作通过',async t=>{
+  const points=[-20,-15,-10,-8,-5,-3,0,2,5,8,9,10,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,30,33,35,40];
+  const modes={plain:{},wind:{wind:8,gust:14},rain:{rain:80},office:{trip:'office'},
+    minimal:{trip:'office',carry:'minimal'},snow:{snow:true},indoor:{trip:'indoor',climate:'cool'},mixed:{trip:'mixed'}};
+  const rows=[];
+  for(const [key,mode] of Object.entries(modes)) for(const temp of points) {
+    if((key==='snow'&&temp>3)||(key==='rain'&&temp<0)||(key==='indoor'&&temp!==0)) continue;
+    for(const bias of Object.keys(biases)) for(const activity of Object.keys(activities)) {
+      const input={...mode,temp,bias,activity};
+      const row={key,...input};
+      rows.push(row);
+      try {
+        const page=await compare(scenario(input));
+        const plan=page.layeredPlan;
+        row.reason=page.layeredReason;
+        row.worn=plan?.initialWornIds??[];
+        row.review=review(plan,input,closet);
+        if(!plan) {
+          // Under an explicit light-carry limit, verify both the explanation
+          // and the real alternative rather than accepting any unavailable result.
+          assert.ok(key==='minimal'&&temp<=-10,row.reason);
+          assert.match(row.reason,/普通/);
+          assert.ok((await compare(scenario({...input,carry:'normal'}))).layeredPlan);
+          continue;
+        }
+        if(key!=='indoor'&&temp<20) assert.ok(!row.worn.includes('sandals'),'偏凉时选择凉鞋');
+        if(key==='rain') assert.ok(!row.worn.includes('sandals'),'雨天放弃现有包覆鞋');
+        if(key==='plain'&&temp<18) assert.ok(!row.worn.includes('shorts'),'偏凉时选择短裤');
+        if(['office','plain'].includes(key)&&temp<=-10) assert.ok(row.worn.includes('down_jacket'),'严寒未优先厚外套');
+        if(key==='office'&&temp<=0) assert.ok(!plan.timeline[1].wornIds.includes('down_jacket'),'进办公室未脱厚外套');
+        if(key==='plain'&&temp>=30) assert.ok(row.worn.includes('shorts'),'高温未恢复短裤');
+      } catch(error) {row.error=error.message;}
+    }
+  }
+  const failed=rows.filter(r=>r.error);
+  writeFileSync(new URL('../build/outfit-scenarios.json',import.meta.url),JSON.stringify(rows,null,2));
+  t.diagnostic(`${rows.length} 组，${failed.length} 组异常，${rows.filter(r=>r.reason).length} 组携带受限；明细：build/outfit-scenarios.json`);
+  assert.equal(failed.length,0,JSON.stringify(failed.slice(0,3)));
+});
+
+test('严寒目标继续上升；没有厚外套时，充分的叠穿仍可用',async()=>{
+  const needs=[];
+  for(const temp of [-10,-15,-20]) {
+    const {layeredPlan:plan}=await compare(scenario({temp}));
+    assert.ok(plan.initialWornIds.includes('winter_boots'));
+    needs.push(plan.timeline[0].comfort.upperNeed);
+  }
+  assert.ok(needs[0]<needs[1]&&needs[1]<needs[2]);
+  const alternative=await compare(scenario({temp:-10}),closet.filter(g=>g.id!=='down_jacket'));
+  assert.ok(alternative.layeredPlan.initialWornIds.includes('light_down_jacket'));
+});
+
+test('空白预报不得覆盖严寒天气；全无温度时不按 15°C 生成完整推荐',async()=>{
+  const blank=scenario({temp:null});
+  const fallback=await compare(scenario({temp:-10}),closet,{forecast:blank.weather});
+  assert.equal(fallback.layeredWeatherSource,'daily');
+  assert.equal(fallback.layeredPlan.timeline[0].comfort.effectiveTemperatureC,-10);
+  const unknown=await compare(blank);
+  assert.equal(unknown.layeredPlan,null);
+  assert.match(unknown.layeredReason,/气温/);
+  const mixed=scenario({temp:-20,trip:'mixed'});
+  Object.assign(mixed.itinerary.segments[0],{outdoorMinutes:0,indoorClimate:'neutral'});
+  const indoor=await compare(mixed);
+  assert.equal(indoor.layeredPlan.timeline[0].comfort.effectiveTemperatureC,22);
+  assert.ok(!indoor.layeredPlan.initialWornIds.includes('down_jacket'));
+});
+
+test('极端衣柜与回退：酷暑不展示冬装；冷天局部参考不能掩盖衣物缺口',async()=>{
+  const winter=closet.filter(g=>['thermal_top','down_jacket','padded_pants','winter_boots'].includes(g.id));
+  const hot=await compare(scenario({temp:35}),winter);
+  assert.equal(hot.layeredPlan,null);
+  assert.match(hot.layeredReason,/过厚/);
+  assert.ok(hot.current.outfit);
+  assert.ok(matchWardrobe(hot.current.outfit,winter).every(slot=>!slot.candidateIds.length));
+  const cold=await compare(scenario({temp:-15}),closet.filter(g=>['tshirt','thermal_leggings','sneakers'].includes(g.id)));
+  assert.deepEqual(cold.layeredPartial.missingZones,['下装']);
+  assert.match(cold.layeredPartial.scenes[0].warning,/保暖不足/);
+  const many=Array.from({length:11},(_,i)=>({...closet[0],id:'shirt'+i}));
+  const partial=await compare(scenario({temp:-10}),[...many,closet[1],closet[3],closet[7]]);
+  assert.ok(partial.layeredPartial.scenes[0].wornIds.includes('down_jacket'));
+  assert.ok(!partial.layeredPartial.scenes[0].warning);
+});
+
+test('基础建议：严寒通勤加室内办公不是排除冲突；真实禁穿条件仍必须满足',async()=>{
+  const cold=await compare(scenario({temp:0,trip:'office'}),[]);
+  assert.equal(cold.current.status,'limited');
+  assert.equal(cold.current.outfit.outer[0].categoryId,'thickOuter');
+  assert.ok(cold.current.warnings.some(w=>w.code==='COMFORT_GAP'));
+  assert.ok(cold.current.timeline[1].actions.includes('可脱下外套'));
+  const excluded=await compare(scenario({temp:0,trip:'office',blocked:['thickOuter']}),[]);
+  assert.equal(excluded.current.status,'conflict');
+  assert.equal(excluded.current.outfit,null);
+});
+
+test('雨雪风险与冷热不适分开提示，已核实的防雨衣物和鞋履应参与选择',async()=>{
+  for(const temp of [-5,12,28]) {
+    const req=scenario({temp,rain:80,snow:temp<0});
+    const options=[...closet,
+      {id:'rain',name:'雨衣',subtypeId:'raincoat',category:'outer',warmth:'薄款'},
+      {id:'boots',name:'雨靴',subtypeId:'rain_boots',category:'shoes',warmth:'适中'}];
+    const unverified=(await compare(req,options)).layeredPlan;
+    assert.match(unverified.warnings[0],/上装防雨、鞋履防湿/);
+    assert.ok(!unverified.warnings.some(w=>w.includes('明显冷热不适')));
+    const verified=options.map(g=>({...g,rainproof:g.id==='rain',rainReady:g.id==='boots'}));
+    const result=(await compare(req,verified)).layeredPlan;
+    for(const id of ['rain','boots']) assert.ok(result.initialWornIds.includes(id));
+    assert.ok(!result.warnings.some(w=>w.startsWith('有雨雪风险')));
+  }
 });

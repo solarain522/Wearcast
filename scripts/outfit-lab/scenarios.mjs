@@ -49,7 +49,12 @@ export function scenario(changes={}) {
 export function review(plan,values,items) {
   const notes=[];
   if(!plan) return ['无完整方案'];
-  if(plan.peakDiscomfort>=2.5) notes.push('峰值不适度较高');
+  if(plan.peakDiscomfort>=2.5) {
+    const wet=plan.warnings?.find(message=>message.startsWith('有雨雪风险'));
+    if(wet) notes.push(wet);
+    if(!wet||plan.timeline.some(s=>s.comfort.discomfort-s.comfort.protectionPenalty>=2.5))
+      notes.push('峰值不适度较高');
+  }
   if(values.temp<=-10 && values.trip!=='indoor' && plan.timeline.some(s=>
     items.some(g=>g.subtypeId==='light_down_jacket'&&s.wornIds.includes(g.id)))) {
     notes.push('严寒时选用了轻薄羽绒服，请结合内搭和活动强度复核');

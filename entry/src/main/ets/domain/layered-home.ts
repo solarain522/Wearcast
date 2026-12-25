@@ -3,7 +3,7 @@ import { LegacyWardrobeItem, LayeredOutfitPlan } from './layered-types';
 import { planFromLocalWardrobe } from './layered-service';
 import { V2PersonalizationState, thermalCalibrationFromHistory, garmentCalibrationFromHistory } from './personalization-v2';
 import { prepareWardrobeForV2 } from './wardrobe-v2';
-import { adaptV1ToLayered } from './layered-adapter';
+import { adaptV1ToLayered, outdoorTemperature, usesOutdoorWeather } from './layered-adapter';
 import { planPartialUpper, PartialUpperPlan } from './partial-upper';
 
 /** Non-persisted V2 preference for the Today page. V1 snapshots and feedback
@@ -26,7 +26,7 @@ function validForecast(req: RecommendRequest, forecast: WeatherEnvelope | null):
   // A seven-day forecast may only partially cover today's weather. Only use it
   // when every remaining outdoor or conservatively-outdoor mixed segment is covered.
   for (const segment of req.itinerary.segments) {
-    if (segment.environment === 'indoor') continue;
+    if (!usesOutdoorWeather(segment)) continue;
     const start = Math.max(Date.parse(segment.start), now);
     const end = Date.parse(segment.end);
     if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
@@ -35,7 +35,7 @@ function validForecast(req: RecommendRequest, forecast: WeatherEnvelope | null):
         const t = Date.parse(h.time);
         return t <= cursor && cursor < t + 3600000;
       });
-      if (!hour) return false;
+      if (!hour || outdoorTemperature(hour)===null) return false;
       cursor = Math.min(end, (Math.floor(cursor / 3600000) + 1) * 3600000);
     }
   }

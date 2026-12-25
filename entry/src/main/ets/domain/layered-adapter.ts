@@ -1,4 +1,4 @@
-import {RecommendRequest, HourlyWeather} from './models';
+import {RecommendRequest, HourlyWeather, Segment} from './models';
 import {prepareWardrobeForV2} from './wardrobe-v2';
 import {excludedByCategory} from './wardrobe-match';
 import {GarmentCalibrationProfile, LegacyWardrobeItem, PlanRequest, PlanScene, PlannerPreference, ThermalCalibration} from './layered-types';
@@ -14,6 +14,7 @@ export interface LayeredAdapterOptions {
   garmentCalibration?: GarmentCalibrationProfile;
   thermalCalibration?: ThermalCalibration;
 }
+export const NORMAL_CARRY_CAPACITY=5;
 function hourAt(instant:number,weather:HourlyWeather[]):HourlyWeather | null {
   for(const h of weather) {
     const t=Date.parse(h.time);
@@ -24,6 +25,12 @@ function hourAt(instant:number,weather:HourlyWeather[]):HourlyWeather | null {
 function validOptional(value:number|null|undefined,lo:number,hi:number):number|undefined {
   return value!==null&&value!==undefined&&Number.isFinite(value)&&value>=lo&&value<=hi?
     value:undefined;
+}
+export function outdoorTemperature(h:HourlyWeather):number|null {
+  return validOptional(h.temperatureC,-90,65)??validOptional(h.apparentTemperatureC,-100,70)??null;
+}
+export function usesOutdoorWeather(segment:Segment):boolean {
+  return segment.environment==='outdoor'||(segment.environment==='mixed'&&segment.outdoorMinutes!==0);
 }
 function solarLevel(h:HourlyWeather|null):PlanScene['solarExposure']|undefined {
   if(h===null) return undefined;
@@ -44,7 +51,7 @@ function outdoorWeatherFields(h:HourlyWeather|null):Partial<PlanScene> {
   const airTemp=validOptional(h.temperatureC,-90,65);
   const apparent=validOptional(h.apparentTemperatureC,-100,70);
   return {
-    temperatureC:airTemp??apparent??null,
+    temperatureC:outdoorTemperature(h),
     temperatureSource:airTemp!==undefined?'air':apparent!==undefined?'apparentFallback':undefined,
     windSpeedMs:validOptional(h.windSpeedMs,0,100)??null,
     windGustMs:validOptional(h.windGustMs,0,120),
@@ -70,9 +77,6 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
   if(req.itinerary.mode!=='personalized' || req.itinerary.segments.length===0) {
     return {request:null,warnings:['全天分层规划需要明确的个人行程，通用天气参考不足以确定穿脱时间']};
   }
-  if(req.itinerary.segments.some(s=>s.environment==='mixed')) {
-    warnings.push('混合室内外活动未提供准确切换时间，按整个时段的室外天气保守估计；室内可能偏热');
-  }
   const now=Date.parse(req.context.now);
   const fetched=Date.parse(req.weather.fetchedAt);
   if(!Number.isFinite(now)||!Number.isFinite(fetched)||now-fetched>180*60000||fetched-now>5*60000)
@@ -81,11 +85,14 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
   const scenes:PlanScene[]=[];
   const active=req.itinerary.segments.filter(s=>Date.parse(s.end)>now).slice()
     .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  if(active.some(s=>s.environment==='mixed'&&usesOutdoorWeather(s))) {
+    warnings.push('混合室内外活动未提供准确切换时间，按整个时段的室外天气保守估计；室内可能偏热');
+  }
   for(const s of active) {
     const start=Math.max(now,Date.parse(s.start)),end=Date.parse(s.end);
     if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)
       return {request:null,warnings:['无效的行程时间']};
-    if(s.environment==='indoor') {
+    if(!usesOutdoorWeather(s)) {
       const configured=options.indoorTemperatureC?.[s.id];
       const known=s.indoorClimate==='neutral'?22:s.indoorClimate==='cool'?18:s.indoorClimate==='warm'?26:null;
       const temperatureC=configured!==undefined?configured:known;
@@ -100,7 +107,8 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
       while(current<end) {
         const next=Math.min(end,(Math.floor(current/3600000)+1)*3600000);
         const h=hourAt(current,req.weather.hourly);
-        if(h===null) warnings.push(s.label+'部分时段缺少逐小时天气');
+        if(!h||outdoorTemperature(h)===null)
+          return {request:null,warnings:[s.label+'缺少逐小时气温和体感温度，请刷新天气后重新规划']};
         const weather=outdoorWeatherFields(h);
         if(weather.temperatureSource==='apparentFallback') warnings.push(s.label+'气温缺失，使用逐小时体感温度代替；避免重复计算风寒');
         scenes.push({id:s.id+'@'+index,label:s.label,start:new Date(current).toISOString(),
@@ -122,7 +130,7 @@ export function adaptV1ToLayered(req:RecommendRequest,wardrobe:LegacyWardrobeIte
   if(scenes.length===0) return {request:null,warnings:['当天已经没有剩余行程']};
   const preference:PlannerPreference={
     thermalBias:req.profile.thermalPreference,
-    carryCapacityUnits:options.carryCapacityUnits??(req.profile.carryPreference==='minimal'?2.2:5),
+    carryCapacityUnits:options.carryCapacityUnits??(req.profile.carryPreference==='minimal'?2.2:NORMAL_CARRY_CAPACITY),
     actionCost:options.actionCost??0.3,
     calibration:options.thermalCalibration
   };

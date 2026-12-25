@@ -3,8 +3,10 @@
  * Per-scene outfits are independent references, not an executable change timeline.
  */
 import {assessComfort} from './comfort';
-import {protectionForZone} from './weather-exposure';
-import {compatibleZone,layerCompare} from './layering';
+import {layeringPenalty,protectionForZone} from './weather-exposure';
+import {compatibleZone} from './layering';
+import {chooseCatalog,thermalGap} from './outfit-planner';
+import {applyGarmentCalibration} from './garment-calibration';
 import {LayerGarment, PlanRequest, PlanScene} from './layered-types';
 
 export interface PartialUpperScene {
@@ -14,6 +16,7 @@ export interface PartialUpperScene {
   endTime: string;
   wornIds: string[];
   upperRelativeDiscomfort: number;
+  warning?: string;
 }
 export interface PartialUpperPlan {
   scenes: PartialUpperScene[];
@@ -21,23 +24,25 @@ export interface PartialUpperPlan {
   limitations: string[];
 }
 
-function upperPenalty(scene: PlanScene, items: LayerGarment[], req: PlanRequest): number {
+function upperScore(scene: PlanScene, items: LayerGarment[], req: PlanRequest) {
   const comfort=assessComfort(scene,req.preference,items);
   let penalty=comfort.regionalDiscomfort.torso*0.7+
-    comfort.regionalDiscomfort.arms*0.3+comfort.heatBurdenPenalty;
+    comfort.regionalDiscomfort.arms*0.3+comfort.heatBurdenPenalty+layeringPenalty(scene,items);
   if(scene.environment==='outdoor') {
     penalty+=protectionForZone(scene,items,'upper');
   }
   if(scene.dressCode==='smartCasual'&&!items.some(g=>g.smartCasual)) penalty+=1.5;
   // Tiny, deterministic tie-breaker prefers fewer, less bulky clothes.
-  return penalty+0.018*items.reduce((sum,g)=>sum+g.carryUnits,0)+0.012*items.length;
+  return {items,gap:thermalGap(scene,comfort,'upper'),
+    score:penalty+0.018*items.reduce((sum,g)=>sum+g.carryUnits,0)+0.012*items.length};
 }
 
 export function planPartialUpper(req:PlanRequest):PartialUpperPlan|null {
   if(!req.scenes.length)return null;
   const excluded=new Set(req.excludedIds??[]);
-  const all=req.garments.filter(g=>g.status==='ready'&&!excluded.has(g.id));
-  const upper=all.filter(g=>g.zone==='upper').sort(layerCompare).slice(0,10);
+  const calibrated=req.garmentCalibration?applyGarmentCalibration(req.garments,req.garmentCalibration):req.garments;
+  const all=calibrated.filter(g=>g.status==='ready'&&!excluded.has(g.id));
+  const upper=chooseCatalog(all.filter(g=>g.zone==='upper'),req.requiredIds,req.scenes,req.preference).catalog;
   if(!upper.length)return null;
   const combinations:LayerGarment[][]=[];
   for(let mask=1;mask<(1<<upper.length);mask++) {
@@ -47,15 +52,16 @@ export function planPartialUpper(req:PlanRequest):PartialUpperPlan|null {
   if(!combinations.length)return null;
   const scenes:PartialUpperScene[]=[];
   for(const scene of req.scenes) {
-    const sorted=combinations.map(items=>({items,score:upperPenalty(scene,items,req)}))
-      .sort((a,b)=>a.score-b.score||a.items.length-b.items.length||
+    const sorted=combinations.map(items=>upperScore(scene,items,req))
+      .sort((a,b)=>Number(!!a.gap)-Number(!!b.gap)||a.score-b.score||a.items.length-b.items.length||
         a.items.map(g=>g.id).join('|').localeCompare(b.items.map(g=>g.id).join('|')));
     const best=sorted[0];
     scenes.push({sceneId:scene.id,label:scene.label,startTime:scene.start,endTime:scene.end,
-      wornIds:best.items.map(g=>g.id),upperRelativeDiscomfort:Math.round(best.score*100)/100});
+      wornIds:best.items.map(g=>g.id),upperRelativeDiscomfort:Math.round(best.score*100)/100,
+      warning:best.gap==='cold'?'现有上装保暖不足，请补充保暖衣物':best.gap==='hot'?'现有上装过厚，请补充轻薄上衣':undefined});
   }
   const missingZones:string[]=[];
-  if(!all.some(g=>g.zone==='lower'))missingZones.push('下装');
+  if(!all.some(g=>g.role==='lowerOuter'||g.role==='lowerShell'))missingZones.push('下装');
   if(!all.some(g=>g.zone==='feet'))missingZones.push('鞋履');
   return {scenes,missingZones,limitations:[
     '仅比较已录入上装的相对保暖、透气、覆盖与叠穿兼容性；无法评价下装或鞋履的舒适度',

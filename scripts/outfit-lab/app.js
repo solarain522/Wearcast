@@ -147,7 +147,7 @@ function render() {
     <div class="row"><h2>${plan?'出门穿着':kind}</h2><span class="pill">${plan?'真实衣柜 · '+kind:'基础建议模式'}</span></div>
     <div class="subline">${trips[settings.trip]}　/　室外 ${settings.temp}°C　/　${biases[settings.bias]}　/　${activities[settings.activity]}活动</div>
     ${plan?pieces(plan.initialWornIds)+`<div class="meta"><span>出门携带　${esc(names(plan.initialCarriedIds))}</span><span>穿脱 <b>${plan.totalActions}</b> 次　　 峰值不适度 <b>${plan.peakDiscomfort.toFixed(2)}</b></span></div>`:
-      `<div class="notice">${esc(result.reason)}</div>${partial?partial.scenes.map(s=>`<p>${clock(s.startTime)} 上装参考：${esc(names(s.wornIds))}</p>`).join(''):''}
+      `<div class="notice">${esc(result.reason)}</div>${partial?partial.scenes.map(s=>`<p>${clock(s.startTime)} 上装参考：${esc(s.warning||names(s.wornIds))}</p>`).join(''):''}
       <p>基础建议：${esc(fallback)}</p>`}
     ${plan&&notes.length?`<div class="notice">建议复核：${esc(notes.join('；'))}</div>`:''}
     <div class="compare"><strong>优化前 · 899ffca</strong>　${old?esc(description(old)):'本地未找到历史版本'}${old?.plan?`　·　峰值 ${old.plan.peakDiscomfort.toFixed(2)}`:''}</div>

@@ -24,7 +24,7 @@ export struct PartialUpperCard {
           .fontColor(UI_COLOR_PRIMARY_DARK)
         Text(scene.label).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT).layoutWeight(1)
       }.width('100%')
-      Text(scene.wornIds.map((id:string)=>this.label(id)).join(' + '))
+      Text(scene.warning || scene.wornIds.map((id:string)=>this.label(id)).join(' + '))
         .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT).width('100%')
     }.padding(11).backgroundColor('#F8FAF6').borderRadius(12).width('100%')
   }

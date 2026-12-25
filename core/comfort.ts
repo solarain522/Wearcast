@@ -1,5 +1,5 @@
 import {BodyRegion, ComfortBreakdown, LayerGarment, PlanScene, PlannerPreference, Zone} from './layered-types';
-import {protectionForZone} from './weather-exposure';
+import {coveragePenalty,layeringPenalty,protectionForZone} from './weather-exposure';
 
 const clamp=(x:number,lo:number,hi:number):number=>Math.max(lo,Math.min(hi,x));
 const round=(x:number):number=>Math.round(x*100)/100;
@@ -7,7 +7,8 @@ const regions:BodyRegion[]=['torso','arms','legs','feet'];
 
 // Relative warmth targets, inherited from V2.1. DO NOT interpret as clo, PMV or PPD.
 function upperTarget(t:number):number {
-  if(t<=-10) return 6.1;
+  // Continue the cold curve below -10°C, tapering before the model ceiling.
+  if(t<=-10) return 6.1+Math.min(1.2,(-10-t)*0.075);
   if(t<=0) return 5.2-t*0.09;
   if(t<=10) return 5.2-t*0.19;
   if(t<=20) return 3.3-(t-10)*0.17;
@@ -57,6 +58,13 @@ function squareLoss(provided:number,need:number):number {
   const error=provided-need;
   return (error>=0?1.30:1.0)*error*error;
 }
+// In freezing outdoor segments, a long indoor stay should not outweigh
+// concentrated cold on the legs and feet. Allow a small deficit for layering.
+function coldExtremities(scene:PlanScene,legs:number,feet:number):number {
+  if(scene.environment!=='outdoor'||scene.temperatureC===null) return 0;
+  const exposure=clamp((-5-scene.temperatureC)/10,0,1);
+  return exposure*(0.45*Math.max(0,legs-0.6)**2+0.6*Math.max(0,feet-0.45)**2);
+}
 function target(s:PlanScene,p:PlannerPreference,effects:{temp:number;wind:number;met:number}) {
   const bias=p.thermalBias==='coldSensitive'?0.5:p.thermalBias==='heatSensitive'?-0.5:0;
   const user=p.calibration;
@@ -84,7 +92,9 @@ export function assessComfort(scene:PlanScene,preference:PlannerPreference,
   for(const r of regions) regional[r]=round(squareLoss(have[r],need[r]));
   // Feet are modelled separately rather than assumed warm when upper/lower are warm.
   const thermal=regional.torso*0.50+regional.arms*0.20+
-    regional.legs*0.23+regional.feet*0.07;
+    regional.legs*0.23+regional.feet*0.07+
+    coldExtremities(scene,need.legs-have.legs,need.feet-have.feet)+
+    coveragePenalty(scene,worn,'lower')+coveragePenalty(scene,worn,'feet');
   let protection=0;
   if(scene.environment==='outdoor') {
     protection+=protectionForZone(scene,worn.filter(g=>g.zone==='upper'),'upper');
@@ -109,6 +119,6 @@ export function assessComfort(scene:PlanScene,preference:PlannerPreference,
       arms:round(have.arms-need.arms),legs:round(have.legs-need.legs),
       feet:round(have.feet-need.feet)},effectiveTemperatureC:round(e.temp),
     heatBurdenPenalty:round(heatBurden),
-    discomfort:round(thermal+heatBurden+protection),protectionPenalty:round(protection),
+    discomfort:round(thermal+heatBurden+protection+layeringPenalty(scene,upper)),protectionPenalty:round(protection),
     confidence:completeScene&&completeGarments?'medium':'low'};
 }

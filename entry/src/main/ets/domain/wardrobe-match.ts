@@ -164,7 +164,13 @@ export function matchWardrobe(outfit: Outfit | null, items: WardrobeClothing[]):
         targetLabel: target.label,
         targetCategoryId: target.categoryId,
         requiredAttributes: target.requiredAttributes.slice(),
-        candidateIds: items.filter((item: WardrobeClothing) => eligible(item, target, group.role))
+        candidateIds: items.filter((item: WardrobeClothing) => {
+          // The summer template must not reintroduce insulated winter shoes
+          // after the full plan has rejected an excessively warm wardrobe.
+          if(group.role==='footwear'&&outfit.templateId==='O0'&&
+            (item.warmth==='厚款'||item.subtypeId==='winter_boots'||item.subtypeId==='snow_boots')) return false;
+          return eligible(item,target,group.role);
+        })
           .map((item: WardrobeClothing) => item.id)
       });
     }
