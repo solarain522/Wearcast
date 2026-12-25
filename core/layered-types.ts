@@ -67,6 +67,10 @@ export interface PlanScene {
   activity: ActivityLevel;
   changeOpportunity: ChangeOpportunity;
   dressCode: 'casual' | 'smartCasual';
+  transport?: 'none' | 'walk' | 'cycle' | 'transit' | 'car';
+  // Outdoor weather remains the exposure envelope. A fraction is not a clock.
+  mixed?: {segmentId:string; outdoorMinutes:number; durationMinutes:number; indoorTemperatureC:number};
+  umbrellaInUse?: boolean;
   // Optional scene observations. Absent fields remain unknown in the report.
   relativeHumidityPct?: number; // 0..100
   // Extra Wearcast weather observations: absent is unknown, never zero by default.
@@ -94,6 +98,7 @@ export interface ThermalCalibration {
 export interface PlannerPreference {
   thermalBias: 'coldSensitive' | 'neutral' | 'heatSensitive';
   carryCapacityUnits: number;
+  preferredCarryUnits?: number; // soft target, never a substitute for capacity
   actionCost: number;
   calibration?: ThermalCalibration;
 }
@@ -119,6 +124,10 @@ export interface GarmentComparison {
   strength: 'slight' | 'clear';
   comparableConditions: boolean;
 }
+export interface CarryAccessory {
+  id:string;
+  carryUnits:number;
+}
 export interface PlanRequest {
   schemaVersion: 2;
   garments: LayerGarment[];
@@ -127,6 +136,9 @@ export interface PlanRequest {
   excludedIds?: string[];
   requiredIds?: string[];
   garmentCalibration?: GarmentCalibrationProfile;
+  umbrella?: CarryAccessory;
+  excludeUmbrella?: boolean;
+  excludeCyclingGear?: boolean;
 }
 export interface RegionalDiscomfort {
   torso: number;
@@ -147,6 +159,12 @@ export interface ComfortBreakdown {
   heatBurdenPenalty: number;
   discomfort: number; // relative heuristic cost; not probability, PMV, or PPD
   protectionPenalty: number;
+  mixed?: {
+    outdoorDiscomfort:number;
+    indoorDiscomfort:number;
+    removeIndoorsIds:string[];
+    stowUnits:number;
+  };
   confidence: 'low' | 'medium'; // completeness indicator, not scientific accuracy
 }
 export interface PlannedScene {
@@ -201,6 +219,9 @@ export interface LayeredOutfitPlan {
   timeline: PlannedScene[];
   peakDiscomfort: number;
   totalActions: number;
+  peakCarryUnits?: number;
+  guidance?: string[];
+  selectionCost?: number;
   validation?: PlanValidationReport;
   warnings: string[];
 }

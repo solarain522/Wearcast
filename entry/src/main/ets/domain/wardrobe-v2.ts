@@ -21,7 +21,7 @@ export const WARDROBE_ROLE_CHOICES: WardrobeRoleChoice[] = [
 ];
 export interface WardrobeV2Inventory {
   garments: LayerGarment[];
-  /** Validated non-accessory records, used when building a V2 PlanRequest. */
+  /** Validated records for planning, including explicitly classified umbrellas. */
   records: LegacyWardrobeItem[];
   readyCount: number;
   skippedCount: number;
@@ -51,7 +51,7 @@ export function prepareWardrobeForV2(items:LegacyWardrobeItem[]):WardrobeV2Inven
       continue;
     }
     ids.add(raw.id);
-    if(raw.category==='accessory') {
+    if(raw.category==='accessory'&&raw.subtypeId!=='umbrella') {
       skippedCount++;
       continue; // Accessories are stored safely, but V2 has no accessory comfort model yet.
     }

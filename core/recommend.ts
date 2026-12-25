@@ -74,7 +74,7 @@ function analyze(req:RecommendRequest,s:Segment,warnings:Warning[]):Need {
       const liquid=hasLiquid(h);
       const genericPrecip=(h.precipitationProbability!==null&&h.precipitationProbability>=RAIN_PROBABILITY)||(h.precipitationMm!==null&&h.precipitationMm>0);
       if(liquid||(!hourSnow&&genericPrecip))rain=true;
-      if(!hourSnow&&h.precipitationMm!==null&&h.precipitationMm>=STRONG_RAIN_MM)strongRain=true;
+      if(Math.max(hourSnow?0:h.precipitationMm??0,(h.rainMm??0)+(h.showersMm??0))>=STRONG_RAIN_MM)strongRain=true;
       if(h.precipitationProbability===null&&h.precipitationMm===null)rainUnknown=true;
       if(h.relativeHumidityPct!==undefined&&h.relativeHumidityPct!==null&&h.relativeHumidityPct>=HIGH_HUMIDITY_PCT&&thermal!==null&&thermal>=HUMIDITY_WARM_C)highHumidity=true;
       if(h.uvIndex!==undefined&&h.uvIndex!==null) {
@@ -108,7 +108,7 @@ function analyze(req:RecommendRequest,s:Segment,warnings:Warning[]):Need {
     if(s.environment==='mixed') {
       const indoorNeed=clamp(indoorBase+personal+sceneDelta(req,sceneKey(s,indoorBase)));
       dLow=Math.min(dLow,indoorNeed);dHigh=Math.max(dHigh,indoorNeed);
-      warn(warnings,'MIXED_EXPOSURE','混合活动未提供准确的室内外切换时间，按整个时段的天气保守估计');
+      warn(warnings,'MIXED_EXPOSURE','混合活动按室内外需求范围提供基础建议，不推断具体穿脱时刻');
     }
   } else {
     warn(warnings,'MISSING_TEMPERATURE',s.label+'相关时段缺少气温或体感温度，无法确定所需保暖档位');
@@ -237,9 +237,11 @@ export function recommend(req:RecommendRequest):Recommendation {
   const anySnow=needs.some(n=>n.snow);const anyHumidity=needs.some(n=>n.highHumidity);const anyUV=needs.some(n=>n.highUV);
   const apparentUsed=needs.some(n=>n.apparentUsed);
   const carry:Garment[]=[];
-  if(anyRain) {
-    const cycling=needs.some(n=>n.cyclingRain);
-    const rainGear=garment(cycling?'cyclingRainGear':'umbrella');
+  const rainGearIds:string[]=[];
+  if(needs.some(n=>n.cyclingRain)) rainGearIds.push('cyclingRainGear');
+  if(needs.some(n=>n.rain&&!n.cyclingRain&&!n.wind&&!n.strongRain&&!n.snow)) rainGearIds.push('umbrella');
+  for(const id of rainGearIds) {
+    const rainGear=garment(id);
     if(!excluded.includes(rainGear.categoryId)) carry.push(rainGear);
     else warn(warnings,'RAIN_GEAR_EXCLUDED','预计有雨，但你排除了推荐雨具，请自行考虑安全的防雨方式');
   }
@@ -270,8 +272,13 @@ export function recommend(req:RecommendRequest):Recommendation {
       else if(winner.outerId && n.demandHigh>=2) actions.push('穿上外套');
       else if(winner.outerId) actions.push('可脱下外套');
       else actions.push('保持当前穿着');
-      if(n.rain) {actions.push(n.cyclingRain?'准备适用的骑行防雨装备，骑行时勿撑伞':'随身携带雨具');reasonsForSegment.push('RAIN_WINDOW');}
-      if(n.snow) {actions.push('优先穿防水包覆鞋并注意路面湿滑');reasonsForSegment.push('SNOW_WINDOW');}
+      if(n.rain) {
+        actions.push(n.cyclingRain?(excluded.includes('cyclingRainGear')?'骑行时勿撑伞，考虑改乘公共交通':'准备适用的骑行防雨装备，骑行时勿撑伞'):
+          n.wind||n.strongRain||n.snow?'优先防雨外层和包覆鞋，不依赖雨伞':
+          n.segment.transport==='car'?'上下车时注意防雨':'随身携带雨具');
+        reasonsForSegment.push('RAIN_WINDOW');
+      }
+      if(n.snow) {actions.push('优先穿防湿包覆鞋，核实鞋底防滑性，注意结冰');reasonsForSegment.push('SNOW_WINDOW');}
       if(n.highUV) {actions.push('准备遮阳或防晒用品');reasonsForSegment.push('UV_EXPOSURE');}
       if(n.wind) reasonsForSegment.push('WIND_CYCLING');
       timeline.push({segmentId:n.segment.id,start:n.segment.start,end:n.segment.end,actions,

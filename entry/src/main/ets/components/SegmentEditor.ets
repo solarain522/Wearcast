@@ -145,6 +145,10 @@ export struct SegmentEditor {
           Text('预计室外分钟数').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           TextInput({ text: String(this.editing.outdoorMinutes) }).type(InputType.Number).height(48)
             .onChange((v: string) => this.onFieldChange('outdoor', v))
+          if(this.editing.environment==='mixed') {
+            Text('按室外分钟数和室温综合推荐。若已知进出时间，可拆成两段活动查看定时提醒。')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          }
         }
         if(this.environmentError()!=='') {
           Text(this.environmentError()).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_DANGER).width('100%')

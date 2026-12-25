@@ -7,11 +7,13 @@ const {chooseCatalog}=load('./outfit-planner');
 const {emptyV2Personalization}=load('./personalization-v2');
 const $=id=>document.getElementById(id);
 const esc=x=>String(x).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
-const categories={top:'上装',outer:'外套',bottom:'下装',shoes:'鞋履'};
+const categories={top:'上装',outer:'外套',bottom:'下装',shoes:'鞋履',accessory:'雨伞'};
 const climates={neutral:'适中 · 22°C',cool:'偏凉 · 18°C',warm:'偏暖 · 26°C',unknown:'未知'};
 const carries={normal:'普通',minimal:'尽量轻便'};
-const fields={bias:biases,activity:activities,carry:carries,trip:trips,climate:climates};
-const ranges={temp:[-30,40],wind:[0,50],gust:[0,80],humidity:[0,100],rain:[0,100],uv:[0,25]};
+const transports={walk:'步行',cycle:'骑车',transit:'公交',car:'汽车',none:'无交通'};
+const fields={bias:biases,activity:activities,carry:carries,trip:trips,climate:climates,transport:transports};
+const ranges={temp:[-30,40],wind:[0,50],gust:[0,80],humidity:[0,100],rain:[0,100],rainMm:[0,100],uv:[0,25],
+  mixedDuration:[1,720],mixedMinutes:[0,720]};
 const presets={'严寒':{temp:-15,wind:6,gust:10},'冬季':{temp:0},'春秋':{temp:15},'高温':{temp:34,humidity:82,uv:9},'风雨':{temp:8,rain:90,wind:7,gust:12}};
 const standard=()=>wardrobe(catalog);
 let items=standard(),settings=structuredClone(defaults),scanning=false,generation=0,rows=[],sample;
@@ -29,15 +31,19 @@ $('presets').innerHTML=Object.keys(presets).map(k=>`<button>${k}</button>`).join
 $('weather').innerHTML=numeric('wind','风速 · m/s')+numeric('humidity','湿度 · %')+numeric('rain','降水概率 · %')+
   '<label>降水类型<select id="kind"><option value="normal">常规</option><option value="snow">降雪</option></select></label>';
 $('more').innerHTML=numeric('gust','阵风 · m/s')+numeric('uv','紫外线指数');
-$('profile').innerHTML=select('trip','行程场景')+`<div class="pair">${select('climate','室温')}${select('carry','携带偏好')}</div>`+
+$('weather').innerHTML+=numeric('rainMm','雨量 · mm/h')+select('transport','交通方式');
+$('profile').innerHTML=select('trip','行程场景')+
+  `<div class="pair" id="mixedInputs">${numeric('mixedDuration','活动总分钟数')}${numeric('mixedMinutes','室外分钟数')}</div>`+
+  `<div class="pair">${select('climate','室温')}${select('carry','携带偏好')}</div>`+
   choices('bias','冷热倾向')+choices('activity','活动强度');
-const exclusions=CLOTHES.filter(g=>!['umbrella','cyclingRainGear','sunProtection'].includes(g.categoryId));
+const exclusions=CLOTHES.filter(g=>g.categoryId!=='sunProtection');
 $('blocks').innerHTML=exclusions.map(g=>check(g.categoryId,g.label,false)).join('');
-$('subtype').innerHTML=options(Object.fromEntries(catalog.filter(g=>g.category!=='accessory'&&!g.legacy)
+const usableType=g=>g.id==='umbrella'||(g.category!=='accessory'&&!g.legacy);
+$('subtype').innerHTML=options(Object.fromEntries(catalog.filter(usableType)
   .map(g=>[g.id,`${categories[g.category]} · ${g.label}`])));
 
 function syncControls() {
-  for(const key of [...Object.keys(ranges),'trip','climate','carry']) $(key).value=settings[key];
+  for(const key of [...Object.keys(ranges),'trip','climate','carry','transport']) $(key).value=settings[key];
   $('kind').value=settings.snow?'snow':'normal';
   for(const el of $('blocks').querySelectorAll('input')) el.checked=settings.blocked.includes(el.value);
 }
@@ -49,8 +55,11 @@ function update() {
     `${label} ${items.filter(g=>g.category===key&&g.status==='ready').length}`).join('　');
   for(const b of document.querySelectorAll('[data-key]')) b.setAttribute('aria-pressed',settings[b.dataset.key]===b.value);
   for(const b of $('presets').children) b.setAttribute('aria-pressed',
-    [...Object.keys(ranges),'snow'].every(k=>settings[k]===(presets[b.textContent][k]??defaults[k])));
-  $('climate').disabled=!['office','indoor'].includes(settings.trip);
+    [...Object.keys(ranges),'snow'].every(k=>k.startsWith('mixed')||settings[k]===(presets[b.textContent][k]??defaults[k])));
+  $('mixedInputs').hidden=settings.trip!=='mixed';
+  $('mixedMinutes').max=settings.mixedDuration;
+  $('climate').disabled=!['office','indoor','mixed'].includes(settings.trip);
+  $('transport').disabled=['indoor','none'].includes(settings.trip);
   $('error').hidden=true;
   generation++;
   if(scanning) {
@@ -63,16 +72,25 @@ function update() {
 function showError(e) { $('error').hidden=false;$('error').textContent=e.message; }
 for(const key of Object.keys(ranges)) $(key).oninput=e=>{
   if(e.target.value===''||!e.target.validity.valid)return;
+  if(key.startsWith('mixed')&&!Number.isInteger(Number(e.target.value)))return;
+  if(key==='mixedDuration'&&Number(e.target.value)<settings.mixedMinutes)return;
   settings[key]=Number(e.target.value);
   if(settings.gust<settings.wind) settings.gust=settings.wind;
   if(key==='wind') $('gust').value=settings.gust;
   update();
 };
-for(const key of Object.keys(ranges)) $(key).onchange=()=>{$(key).value=settings[key];};
-for(const key of ['trip','carry','climate']) $(key).onchange=e=>{settings[key]=e.target.value;update();};
+for(const key of Object.keys(ranges)) $(key).onchange=()=>{
+  if(key==='mixedDuration'&&$(key).value!==''&&$(key).validity.valid&&Number.isInteger(Number($(key).value))) {
+    settings.mixedDuration=Number($(key).value);
+    $('mixedMinutes').value=settings.mixedMinutes=Math.min(settings.mixedMinutes,settings.mixedDuration);
+    update();
+  }
+  $(key).value=settings[key];
+};
+for(const key of ['trip','carry','climate','transport']) $(key).onchange=e=>{settings[key]=e.target.value;update();};
 for(const b of document.querySelectorAll('[data-key]')) b.onclick=()=>{settings[b.dataset.key]=b.value;update();};
 for(const b of $('presets').children) b.onclick=()=>{
-  for(const k of [...Object.keys(ranges),'snow']) settings[k]=presets[b.textContent][k]??defaults[k];
+  for(const k of [...Object.keys(ranges),'snow']) if(!k.startsWith('mixed')) settings[k]=presets[b.textContent][k]??defaults[k];
   syncControls();update();
 };
 $('kind').onchange=()=>{settings.snow=$('kind').value==='snow';syncControls();update();};
@@ -131,7 +149,8 @@ function chart(index) {
       <div class="meter"><i class="${color}" style="width:${Math.max(1,Math.min(100,50+20*d))}%"></i></div>
       部位不适度 ${c.regionalDiscomfort[region].toFixed(2)}</div>`;
   }).join('');
-  $('worn').textContent=`穿着：${names(scene.wornIds)}　·　携带：${names(scene.carriedIds)}　·　不适度 ${c.discomfort.toFixed(2)}`;
+  $('worn').textContent=`穿着：${names(scene.wornIds)}　·　携带：${names(scene.carriedIds)}　·　不适度 ${c.discomfort.toFixed(2)}`+
+    (c.mixed?`（室外 ${c.mixed.outdoorDiscomfort}，室内 ${c.mixed.indoorDiscomfort}；上方差值按室外计算）`:'');
 }
 function render() {
   sample=evaluate(settings);
@@ -149,6 +168,8 @@ function render() {
     ${plan?pieces(plan.initialWornIds)+`<div class="meta"><span>出门携带　${esc(names(plan.initialCarriedIds))}</span><span>穿脱 <b>${plan.totalActions}</b> 次　　 峰值不适度 <b>${plan.peakDiscomfort.toFixed(2)}</b></span></div>`:
       `<div class="notice">${esc(result.reason)}</div>${partial?partial.scenes.map(s=>`<p>${clock(s.startTime)} 上装参考：${esc(s.warning||names(s.wornIds))}</p>`).join(''):''}
       <p>基础建议：${esc(fallback)}</p>`}
+    ${plan?`<p>峰值携带量 ${plan.peakCarryUnits.toFixed(2)} / ${adapted.preference.carryCapacityUnits} 相对单位${settings.carry==='minimal'?' · 轻便目标 2.2':''}</p>
+      ${plan.guidance.map(tip=>`<p class="good">${esc(tip)}</p>`).join('')}`:''}
     ${plan&&notes.length?`<div class="notice">建议复核：${esc(notes.join('；'))}</div>`:''}
     <div class="compare"><strong>优化前 · 899ffca</strong>　${old?esc(description(old)):'本地未找到历史版本'}${old?.plan?`　·　峰值 ${old.plan.peakDiscomfort.toFixed(2)}`:''}</div>
   </section>`+(plan?`<section>
@@ -178,17 +199,23 @@ function editList(open=-1) {
   $('items').innerHTML=items.map((g,i)=>{
     const cover=g.category==='bottom'?'legCoverage':g.category==='shoes'?'footCoverage':'armCoverage';
     const roleOptions=Object.fromEntries(roles.filter(r=>r.category===g.category).map(r=>[r.id,r.label]));
-    const numberFields=Object.entries(parameters).filter(([k])=>!k.endsWith('Coverage')||k===cover);
+    const numberFields=Object.entries(parameters).filter(([k])=>g.category==='accessory'?k==='carryUnits':!k.endsWith('Coverage')||k===cover);
     return `<div class="row item" data-i="${i}"><input type="checkbox" data-field="status" aria-label="启用 ${esc(g.name)}" ${g.status==='ready'?'checked':''}>
       <details ${open===i?'open':''}><summary>${esc(g.name)}　<small>${categories[g.category]} · ${g.warmth} · ${g.warmthUnits??'自动保暖'}</small></summary>
         <div class="pair"><label>名称<input data-field="name" type="text" maxlength="48" value="${esc(g.name)}"></label>
-        <label>厚度<select data-field="warmth">${options(Object.fromEntries(thickness.map(k=>[k,k])),g.warmth)}</select></label>
+        <label ${g.category==='accessory'?'hidden':''}>厚度<select data-field="warmth">${options(Object.fromEntries(thickness.map(k=>[k,k])),g.warmth)}</select></label>
         <label>内衬<select data-field="liningId">${options(Object.fromEntries(linings.map(l=>[l.id,l.label])),g.liningId??'none')}</select></label>
         <label>层级<select data-field="layerRole">${options({'':'自动判断',...roleOptions},g.layerRole)}</select></label>
         ${numberFields.map(([key,[label,max]])=>`<label>${label} · 0–${max}<input data-field="${key}" type="number" min="0" max="${max}" step="any" placeholder="自动" value="${g[key]??''}"></label>`).join('')}</div>
         <div class="flags">${Object.entries(flags).map(([k,v])=>check(k,v,g[k])).join('')}</div>
       </details><button class="link" data-delete>移除</button></div>`;
   }).join('');
+  for(const [i,g] of items.entries()) if(g.category==='accessory') {
+    const row=$('items').children[i];
+    row.querySelectorAll('select').forEach(el=>el.closest('label').hidden=true);
+    row.querySelector('.flags').hidden=true;
+    row.querySelector('summary').textContent=g.name+' · 随身配饰，不参与保暖';
+  }
 }
 $('items').onchange=e=>{
   const el=e.target,g=items[Number(el.closest('[data-i]').dataset.i)],key=el.dataset.field||el.value;
@@ -198,7 +225,8 @@ $('items').onchange=e=>{
   else if(key==='name') el.value=g.name=el.value.trim()||g.name;
   else if(el.value==='') delete g[key];
   else g[key]=el.type==='number'?Number(el.value):el.value;
-  el.closest('.item').querySelector('summary').textContent=`${g.name}　${categories[g.category]} · ${g.warmth} · ${g.warmthUnits??'自动保暖'}`;
+  el.closest('.item').querySelector('summary').textContent=g.category==='accessory'?g.name+' · 随身配饰，不参与保暖':
+    `${g.name}　${categories[g.category]} · ${g.warmth} · ${g.warmthUnits??'自动保暖'}`;
   update();
 };
 $('items').onclick=e=>{
@@ -257,6 +285,8 @@ async function scan() {
       try {
         const {result,issues,notes}=evaluate({...settings,temp,bias});
         row.look=description(result);
+        row.guidance=result.plan?.guidance.join('；')??'';
+        row.carried=result.plan?names(result.plan.initialCarriedIds):'';
         if(result.plan) row.peak=result.plan.peakDiscomfort;
         row.flag=[...issues,...notes].join('；');
       } catch(e) {row.flag='执行异常';row.look=e.message;}
@@ -276,8 +306,9 @@ function download(text,type,filename) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 $('csv').onclick=()=>{
-  const data=[['室外温度°C','冷热倾向','行程','强度','出门穿着 / 原因','峰值不适度','检查'],
-    ...rows.map(r=>[r.temp,biases[r.bias],trips[settings.trip],activities[settings.activity],r.look,r.peak??'',r.flag||'通过'])];
+  const data=[['室外温度°C','冷热倾向','行程','强度','出门穿着 / 原因','峰值不适度','检查','交通','出门携带','建议'],
+    ...rows.map(r=>[r.temp,biases[r.bias],trips[settings.trip],activities[settings.activity],r.look,r.peak??'',r.flag||'通过',
+      transports[settings.transport],r.carried??'',r.guidance??''])];
   const cell=x=>`"${(typeof x==='string'?x.replace(/^\s*[=+\-@]/,"'$&"):String(x)).replaceAll('"','""')}"`;
   download('\uFEFF'+data.map(row=>row.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8','wearcast-scan.csv');
 };
@@ -287,16 +318,18 @@ $('save').onclick=()=>{
     'application/json','wearcast-case.json');
 };
 function parseCase(text) {
-  const {format,settings:s,items:list}=JSON.parse(text);
+  const {format,settings:raw,items:list}=JSON.parse(text);
+  const s={transport:'walk',mixedDuration:60,mixedMinutes:15,rainMm:0,...raw};
   const valid=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
   if(format!=='wearcast-lab-v1'||!s||!Array.isArray(list)||list.length>100||
     !Object.keys(ranges).every(k=>valid(s[k],...ranges[k]))||!Number.isInteger(s.temp)||
+    !Number.isInteger(s.mixedDuration)||!Number.isInteger(s.mixedMinutes)||s.mixedMinutes>s.mixedDuration||
     !Object.keys(fields).every(k=>typeof s[k]==='string'&&Object.hasOwn(fields[k],s[k]))||
     typeof s.snow!=='boolean'||!Array.isArray(s.blocked)||!s.blocked.every(k=>exclusions.some(g=>g.categoryId===k)))
     throw new Error('不是有效的 Wearcast 测试台样例');
   const clean=list.map(g=>{
     if(typeof g?.id!=='string'||!g.id.trim()||typeof g.name!=='string'||!g.name.trim()||g.name.length>48||
-      !catalog.some(c=>c.id===g.subtypeId&&g.category===c.category&&c.category!=='accessory')||
+      !catalog.some(c=>c.id===g.subtypeId&&g.category===c.category&&usableType(c))||
       !thickness.includes(g.warmth)||!['ready','unavailable'].includes(g.status)||
       (g.liningId!==undefined&&!linings.some(l=>l.id===g.liningId))||
       (g.layerRole!==undefined&&!roles.some(r=>r.id===g.layerRole&&r.category===g.category))||

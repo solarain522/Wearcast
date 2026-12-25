@@ -32,6 +32,9 @@ function upperScore(scene: PlanScene, items: LayerGarment[], req: PlanRequest) {
     penalty+=protectionForZone(scene,items,'upper');
   }
   if(scene.dressCode==='smartCasual'&&!items.some(g=>g.smartCasual)) penalty+=1.5;
+  // All candidates for this scene lack the same lower-body and footwear
+  // inputs, so their blended estimates can be compared within this scene.
+  if(comfort.mixed) penalty=comfort.discomfort;
   // Tiny, deterministic tie-breaker prefers fewer, less bulky clothes.
   return {items,gap:thermalGap(scene,comfort,'upper'),
     score:penalty+0.018*items.reduce((sum,g)=>sum+g.carryUnits,0)+0.012*items.length};

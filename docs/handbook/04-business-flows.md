@@ -31,7 +31,7 @@ flowchart TD
 - UI 使用 `recommend(req)` 生成基本推荐，并由 `planLayeredHome(req, items, forecast, personalization)` 尝试更完整的分层计划。
 - V2 首先检查七天预报来源、城市、时间与时段覆盖；有效才使用，否则使用请求内当前天气。
 - `prepareWardrobeForV2()` 将本地单品变为 V2 衣物，校验 ID、状态、可选属性。
-- `adaptV1ToLayered()` 只把明确的 `indoor`/`outdoor` 时段转成 V2 场景；未知的 `mixed` 室内外切换时间不进行猜测。
+- `adaptV1ToLayered()` 按活动环境转换场景。混合活动保留原室外分钟数和总时长，分开评估室温与各小时室外风险，不猜测进出时刻。
 - 满足条件时 `planLayeredOutfit()` 输出逐场景衣物状态及变化动作；不满足时显示可解释的原因与基础方案/局部建议。
 - “换一套”通过 `findV2Alternatives()` 排除真实单品重新完整规划，至多返回 3 套不同的可行备选，不是图形层面随意替换名称。
 

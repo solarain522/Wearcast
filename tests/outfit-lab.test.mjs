@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {planLayeredHome} from '../build/core/layered-home.js';
 import {adaptV1ToLayered} from '../build/core/layered-adapter.js';
+import {planFromLocalWardrobe} from '../build/core/layered-service.js';
 import {recommend} from '../build/core/recommend.js';
 import {matchWardrobe} from '../build/core/wardrobe-match.js';
 import {GARMENT_SUBTYPES} from '../build/core/garment-catalog.js';
@@ -242,13 +243,12 @@ test('天气、行程和携带策略交叉扫描：不让缺方案被当作通�
         row.reason=page.layeredReason;
         row.worn=plan?.initialWornIds??[];
         row.review=review(plan,input,closet);
-        if(!plan) {
-          // Under an explicit light-carry limit, verify both the explanation
-          // and the real alternative rather than accepting any unavailable result.
-          assert.ok(key==='minimal'&&temp<=-10,row.reason);
-          assert.match(row.reason,/普通/);
-          assert.ok((await compare(scenario({...input,carry:'normal'}))).layeredPlan);
-          continue;
+        assert.ok(plan,row.reason);
+        row.peakCarryUnits=plan.peakCarryUnits;
+        row.guidance=plan.guidance;
+        if(key==='minimal'&&temp<=-10) {
+          assert.ok(row.worn.includes('down_jacket'));
+          assert.ok(!plan.timeline[1].wornIds.includes('down_jacket'));
         }
         if(key!=='indoor'&&temp<20) assert.ok(!row.worn.includes('sandals'),'偏凉时选择凉鞋');
         if(key==='rain') assert.ok(!row.worn.includes('sandals'),'雨天放弃现有包覆鞋');
@@ -261,8 +261,101 @@ test('天气、行程和携带策略交叉扫描：不让缺方案被当作通�
   }
   const failed=rows.filter(r=>r.error);
   writeFileSync(new URL('../build/outfit-scenarios.json',import.meta.url),JSON.stringify(rows,null,2));
-  t.diagnostic(`${rows.length} 组，${failed.length} 组异常，${rows.filter(r=>r.reason).length} 组携带受限；明细：build/outfit-scenarios.json`);
+  t.diagnostic(`${rows.length} 组，${failed.length} 组异常，${rows.filter(r=>r.reason).length} 组无方案，${rows.filter(r=>r.review?.length).length} 组需复核；明细：build/outfit-scenarios.json`);
   assert.equal(failed.length,0,JSON.stringify(failed.slice(0,3)));
+});
+
+const umbrella={id:'umbrella-1',category:'accessory',subtypeId:'umbrella',name:'折叠伞',warmth:'薄款',status:'ready'};
+test('尽量轻便只是偏好，真实硬上限（包括零）仍需遵守',async()=>{
+  const req=scenario({temp:-20,trip:'office',carry:'minimal',bias:'coldSensitive'});
+  const page=await compare(req);
+  assert.ok(page.layeredPlan.peakCarryUnits>2.2&&page.layeredPlan.peakCarryUnits<=5);
+  assert.match(page.layeredPlan.guidance.join(''),/超过轻便目标/);
+  for(const limit of [0,1,2.2]) {
+    const {plan}=planFromLocalWardrobe(scenario({temp:8,trip:'office',carry:'minimal'}),closet,{carryCapacityUnits:limit});
+    assert.notEqual(plan.status,'unavailable');
+    assert.ok(plan.peakCarryUnits<=limit+1e-9);
+    if(!limit) assert.ok(plan.timeline.every(step=>!step.carriedIds.length));
+  }
+  const mild=(await compare(scenario({temp:10,trip:'office',carry:'minimal'}))).layeredPlan;
+  assert.ok(mild.peakCarryUnits<=2.2);
+  assert.doesNotMatch(mild.guidance.join(''),/超过轻便目标/);
+});
+
+test('混合活动按分钟和室温计分，保留室外防寒、可收纳外层与无虚构时间线约束',async()=>{
+  const req=minutes=>scenario({temp:-5,trip:'mixed',mixedDuration:240,mixedMinutes:minutes});
+  const short=(await compare(req(10))).layeredPlan;
+  const long=(await compare(req(230))).layeredPlan;
+  for(const plan of [short,long]) {
+    assert.equal(plan.timeline.length,4);
+    assert.equal(plan.totalActions,0);
+    assert.ok(plan.initialWornIds.includes('down_jacket'));
+    assert.ok(plan.timeline.every(t=>t.comfort.mixed.removeIndoorsIds.includes('down_jacket')));
+    assert.equal(plan.guidance.filter(s=>s.includes('进屋')).length,1);
+    assert.equal(plan.validation.scenarios[0].peakDiscomfort,plan.peakDiscomfort);
+  }
+  assert.ok(!short.initialWornIds.includes('thermal_leggings'));
+  assert.ok(long.initialWornIds.includes('thermal_leggings'));
+  const cool=req(10);
+  cool.itinerary.segments[0].indoorClimate='cool';
+  const cooler=(await compare(cool)).layeredPlan;
+  assert.notEqual(cooler.timeline[0].comfort.mixed.indoorDiscomfort,short.timeline[0].comfort.mixed.indoorDiscomfort);
+  assert.match(cooler.guidance.join(''),/18℃/);
+  for(const minutes of [0,240]) {
+    const p=(await compare(req(minutes))).layeredPlan;
+    assert.ok(!p.timeline[0].comfort.mixed);
+    assert.equal(p.timeline[0].comfort.effectiveTemperatureC,minutes? -5:22);
+  }
+  const tight=planFromLocalWardrobe(req(10),closet,{carryCapacityUnits:0}).plan;
+  assert.notEqual(tight.status,'unavailable');
+  assert.equal(tight.peakCarryUnits,0);
+  assert.ok(tight.timeline.every(s=>!s.comfort.mixed.removeIndoorsIds.length));
+  assert.equal(adaptV1ToLayered(req(241),closet).request,null);
+});
+
+test('步行、公交和汽车仅在合适场景携带可用真伞，覆盖全程且计入容量',async()=>{
+  const items=[...closet,umbrella,{...umbrella,id:'large',carryUnits:2}];
+  for(const [transport,text] of [['walk','步行'],['transit','换乘'],['car','上下车']]) {
+    const req=scenario({temp:20,rain:80,trip:'office',transport});
+    req.weather.hourly[8].precipitationProbability=0;
+    const p=(await compare(req,items)).layeredPlan;
+    assert.ok(p.initialCarriedIds.includes(umbrella.id));
+    assert.ok(p.timeline.every(s=>s.carriedIds.includes(umbrella.id)&&!s.wornIds.includes(umbrella.id)));
+    assert.ok(p.peakCarryUnits>=0.6);
+    assert.ok(p.guidance.some(s=>s.includes(text)&&s.includes('随身雨伞')));
+    assert.ok(!p.wardrobeItemIds.includes('large'));
+    assert.equal(p.validation.scenarios[0].peakDiscomfort,p.peakDiscomfort);
+  }
+  const rain=scenario({temp:20,rain:80});
+  for(const limit of [0,0.59,0.6]) {
+    const plan=planFromLocalWardrobe(rain,items,{carryCapacityUnits:limit}).plan;
+    assert.equal(plan.initialCarriedIds.includes(umbrella.id),limit>=0.6);
+    assert.ok(plan.peakCarryUnits<=limit);
+  }
+  for(const g of [{...umbrella,status:'unavailable'},{...umbrella,subtypeId:undefined},{...umbrella,carryUnits:6}]) {
+    assert.ok(!(await compare(rain,[...closet,g])).layeredPlan.wardrobeItemIds.includes(g.id));
+  }
+  const excluded=(await compare(scenario({temp:20,rain:80,blocked:['umbrella']}),items)).layeredPlan;
+  assert.ok(!excluded.wardrobeItemIds.includes(umbrella.id));
+  assert.doesNotMatch(excluded.guidance.join(''),/雨伞/);
+});
+
+test('强风、骑行、大雨和雪不能被伞抵消，纯室内及干燥场景不出现雨具',async()=>{
+  for(const [patch,expected] of [
+    [{transport:'cycle'},/骑行勿撑伞/],[{wind:7},/风雨较强/],[{gust:10},/风雨较强/],
+    [{rain:0,rainMm:5},/雨量较大/],[{snow:true},/防滑/],[{rainMm:1,snow:true},/防滑/],
+    [{trip:'indoor'},null],[{rain:0},null],[{trip:'mixed',mixedMinutes:0},null]
+  ]) {
+    const req=scenario({temp:8,rain:80,...patch});
+    const page=await compare(req,[...closet,umbrella]);
+    assert.ok(!page.layeredPlan.wardrobeItemIds.includes(umbrella.id));
+    assert.ok(!page.current.carry.some(g=>g.categoryId==='umbrella'));
+    const text=page.layeredPlan.guidance.join('');
+    if(expected) assert.match(text,expected);
+    else assert.equal(text,'');
+    if(patch.snow&&!patch.rainMm) assert.doesNotMatch(text,/雨伞|雨量/);
+    if(patch.snow&&patch.rainMm) assert.match(text,/雨雪混合/);
+  }
 });
 
 test('严寒目标继续上升；没有厚外套时，充分的叠穿仍可用',async()=>{

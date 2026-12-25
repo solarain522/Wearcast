@@ -161,8 +161,11 @@ test('V1 adapter expands hourly outdoor weather, preserves no-change rule inside
 });
 test('V1 adapter refuses to invent a mixed indoor/outdoor schedule',()=>{
   const v=v1Fixture();v.itinerary.segments[0].environment='mixed';
+  v.itinerary.segments[0].outdoorMinutes=10;
   const a=adaptV1ToLayered(v,[]);
-  assert.equal(a.request,null);
+  assert.deepEqual(a.request.scenes.map(s=>[s.mixed.outdoorMinutes,s.mixed.durationMinutes,s.changeOpportunity]),
+    [[10,60,'public'],[10,60,'none']]);
+  assert.equal(Date.parse(a.request.scenes[1].start),Date.parse(v.weather.hourly[1].time));
   assert.ok(a.warnings[0].includes('混合'));
 });
 test('V1 adapter rejects stale weather',()=>{

@@ -511,6 +511,15 @@ export struct WardrobePage {
           .height(42).fontColor(UI_COLOR_PRIMARY_DARK).backgroundColor(UI_COLOR_PRIMARY_SOFT)
           .borderRadius(UI_CONTROL_RADIUS).width('100%')
           .onClick(() => this.showV2Advanced = !this.showV2Advanced)
+        if (this.draftCategory === 'accessory' && this.draftSubtypeId === 'umbrella') {
+          Text('雨伞只计入携带清单和收纳空间，不计入保暖。')
+            .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          if (this.showV2Advanced) {
+            Text('携带体积（0–20）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
+            TextInput({ placeholder: '留空自动估算', text: this.draftCarryUnits })
+              .height(44).onChange((value: string) => this.draftCarryUnits = value).width('100%')
+          }
+        }
         if (this.showV2Advanced && this.draftCategory !== 'accessory') {
           Text('以下为相对估计量，不是 clo 或实测指标；手动保暖量会按上装、下装、鞋履换算为对应模型刻度。留空由款式和厚度自动估计。')
             .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')

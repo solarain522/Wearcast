@@ -1,10 +1,13 @@
 import {LayerGarment, PlanScene, Zone} from './layered-types';
 import {CLOSED_SHOE_COVERAGE,LONG_LIMB_COVERAGE} from './garment-catalog';
-import {RAIN_PROBABILITY} from './config';
+import {CYCLING_WIND_MS,RAIN_PROBABILITY,STRONG_RAIN_MM} from './config';
+import {layerOrder} from './layering';
 
 export interface WeatherExposure {
   windy: boolean;
   wet: boolean;
+  rain: boolean;
+  heavyRain: boolean;
   snow: boolean;
   highUV: boolean;
 }
@@ -14,17 +17,52 @@ export interface WeatherExposure {
  * precipitation is unknown; do not assume that a 0 value was observed.
  */
 export function weatherExposure(scene:PlanScene):WeatherExposure {
-  if(scene.environment!=='outdoor') return {windy:false,wet:false,snow:false,highUV:false};
+  if(scene.environment!=='outdoor') return {windy:false,wet:false,rain:false,heavyRain:false,snow:false,highUV:false};
   const snow=(scene.snowfallCm!==undefined&&scene.snowfallCm>0)||scene.snowRisk===true;
   const liquid=(scene.rainMm!==undefined&&scene.rainMm>0)||
     (scene.showersMm!==undefined&&scene.showersMm>0);
   // Generic amount may be melted snow. Don't classify snow-only weather as rain.
   const amountWet=scene.precipitationMm!==undefined&&scene.precipitationMm>0;
-  const wet=liquid||amountWet||snow||(scene.precipitationProbability!==null&&
-    scene.precipitationProbability>=RAIN_PROBABILITY);
-  return {windy:(scene.windSpeedMs!==null&&scene.windSpeedMs>=5)||
+  const rain=liquid||(!snow&&(amountWet||(scene.precipitationProbability!==null&&
+    scene.precipitationProbability>=RAIN_PROBABILITY)));
+  const heavyRain=rain&&Math.max(snow?0:scene.precipitationMm??0,(scene.rainMm??0)+(scene.showersMm??0))>=STRONG_RAIN_MM;
+  return {windy:(scene.windSpeedMs!==null&&scene.windSpeedMs>=(scene.transport==='cycle'?CYCLING_WIND_MS:5))||
       (scene.windGustMs!==undefined&&scene.windGustMs>=8),
-    wet,snow,highUV:scene.isDay!==false&&scene.uvIndex!==undefined&&scene.uvIndex>=6};
+    wet:rain||snow,rain,heavyRain,snow,highUV:scene.isDay!==false&&scene.uvIndex!==undefined&&scene.uvIndex>=6};
+}
+
+export function umbrellaSuitable(scene:PlanScene):boolean {
+  const risk=weatherExposure(scene);
+  return risk.rain&&!risk.windy&&!risk.snow&&!risk.heavyRain&&scene.transport!=='cycle';
+}
+
+// A waterproof inner garment does not protect the coat worn over it.
+export function rainCovered(garments:LayerGarment[]):boolean {
+  let outer:LayerGarment|undefined;
+  for(const g of garments) if(g.zone==='upper'&&(!outer||layerOrder(g)>layerOrder(outer))) outer=g;
+  return outer?.rainproof===true;
+}
+
+export function weatherGuidance(scene:PlanScene,excludeUmbrella:boolean,excludeCyclingGear:boolean,covered:boolean):string[] {
+  const risk=weatherExposure(scene);
+  if(!risk.wet) return [];
+  const tips:string[]=[];
+  if(risk.snow) tips.push((risk.rain?'雨雪混合，注意外层防湿，':'有降雪风险，')+
+    '优先选择保暖防湿的包覆鞋，核实鞋底防滑性，留意积雪结冰。');
+  if(scene.transport==='cycle') {
+    tips.push(excludeCyclingGear||!risk.rain?'骑行勿撑伞，路面湿滑时考虑改乘公共交通。':
+      '骑行勿撑伞，请使用贴合的骑行防雨装备，路滑时考虑改乘公共交通。');
+  }
+  if(risk.heavyRain) tips.push('小时雨量较大，优先防雨外层和防湿鞋，避免只靠雨伞。');
+  if(risk.windy&&risk.rain&&scene.transport!=='cycle') tips.push('风雨较强，优先贴合的防风防雨外层，不建议撑伞。');
+  if(umbrellaSuitable(scene)) {
+    const when=scene.transport==='car'?'上下车步行时':scene.transport==='transit'?'候车和换乘时':'步行时';
+    if(scene.umbrellaInUse) tips.push(when+'遇雨可使用随身雨伞，注意鞋履防湿。');
+    else if(covered) tips.push(when+'可能遇雨，已选用你确认过防雨的外层。');
+    else if(!excludeUmbrella) tips.push(when+'可能遇雨，请确认外层防雨或另备雨伞。');
+    else tips.push(when+'可能遇雨，请确认外层防雨。');
+  }
+  return tips;
 }
 
 // Supplement the small regional weights: thin long trousers and shorts are
@@ -58,8 +96,11 @@ export function protectionForZone(scene:PlanScene,garments:LayerGarment[],zone:Z
     // shirts underneath. Respect manual warmth and calibration, not the name.
     const freeze=Math.max(0,Math.min(1,(-(scene.temperatureC??0))/15));
     const insulationGap=Math.max(0,3.5-(insulation?.warmth??0));
+    const canUseUmbrella=scene.umbrellaInUse&&umbrellaSuitable(scene);
+    const wetCost=canUseUmbrella?0:exposure.heavyRain?3.5:scene.transport==='cycle'?3:
+      scene.transport==='car'&&!exposure.snow?1.2:2.5;
     return (exposure.windy&&!garments.some(g=>g.windproof)?1.4:0)+
-      (exposure.wet&&!garments.some(g=>g.rainproof)?2.5:0)+
+      (exposure.wet&&!rainCovered(garments)?wetCost:0)+
       outerPenalty+0.35*freeze*insulationGap;
   }
   if(zone==='feet') return (exposure.wet&&!garments.some(g=>g.rainReady)?0.9:0)+

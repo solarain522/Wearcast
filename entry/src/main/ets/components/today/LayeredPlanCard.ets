@@ -46,6 +46,7 @@ export struct LayeredPlanCard {
     return item?item.name:'已删除衣物';
   }
   private roleName(item:WardrobeItem):string {
+    if(item.category==='accessory')return '随身配饰';
     if(item.layerRole==='skin')return '贴身层';
     if(item.layerRole==='base')return '基础层';
     if(item.layerRole==='mid')return '保暖中间层';
@@ -153,6 +154,13 @@ export struct LayeredPlanCard {
             .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
         }.alignItems(HorizontalAlign.Start).width('100%')
 
+        if(this.plan.guidance && this.plan.guidance.length>0) {
+          Column({space:6}) {
+            ForEach(this.plan.guidance,(tip:string)=>{
+              Text(tip).fontSize(UI_FONT_AUX).fontColor(UI_COLOR_PRIMARY_DARK).width('100%')
+            },(tip:string)=>tip)
+          }.padding(12).backgroundColor('#E5EFE7').borderRadius(14).width('100%')
+        }
         if(this.upcomingChange()!==null) {
           Row({space:12}) {
             Column({space:5}) {
@@ -206,7 +214,8 @@ export struct LayeredPlanCard {
             }.width('100%').padding({top:4,bottom:8})
           }
           if(this.changes().length===0) {
-            Text('剩余活动不需要额外穿脱；保持上面的搭配即可。')
+            Text(this.plan.timeline.some((step:PlannedScene)=>step.comfort.mixed!==undefined)?
+              '混合活动按实际进出室内的时间调整，不设固定穿脱时刻。':'剩余活动不需要额外穿脱；保持上面的搭配即可。')
               .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           } else {
             ForEach(this.changes(),(step:PlannedScene,index:number)=>{

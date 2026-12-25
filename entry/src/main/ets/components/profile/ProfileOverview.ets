@@ -101,6 +101,10 @@ export struct ProfileOverview {
             ChoiceChip({label:'普通', selected:this.state.profile!.carryPreference==='normal', onChoose:()=>this.onCarryChange('normal')})
             ChoiceChip({label:'尽量轻便', selected:this.state.profile!.carryPreference==='minimal', onChoose:()=>this.onCarryChange('minimal')})
           }.width('100%').padding({bottom:4})
+          if(this.state.profile!.carryPreference==='minimal') {
+            Text('优先少带衣物，必要时为保暖和防护预留额外空间。')
+              .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
+          }
           Divider().color(UI_COLOR_BORDER)
           Row() {
             Button(this.locationBusy?'定位中…':'使用当前位置').height(42).layoutWeight(1).enabled(!this.locationBusy)
@@ -114,7 +118,7 @@ export struct ProfileOverview {
           SectionHeader({title:'不推荐的衣物',hint:this.state.profile!.excludedCategories.length+' 项'})
           Text('长期不想收到哪些衣物类别，可以在这里排除。').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           Flex({wrap:FlexWrap.Wrap}) {
-            ForEach(CLOTHES.filter(x=>x.categoryId!=='umbrella'&&x.categoryId!=='cyclingRainGear'),(g: Garment)=>{
+            ForEach(CLOTHES,(g: Garment)=>{
               ChoiceChip({label:(this.state.profile!.excludedCategories.includes(g.categoryId)?'✓ ':'')+g.label, selected:this.state.profile!.excludedCategories.includes(g.categoryId), onChoose:()=>this.onToggleExclude(g.categoryId)})
             },(g: Garment)=>g.categoryId)
           }.width('100%')

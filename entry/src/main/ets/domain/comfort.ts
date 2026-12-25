@@ -1,5 +1,6 @@
 import {BodyRegion, ComfortBreakdown, LayerGarment, PlanScene, PlannerPreference, Zone} from './layered-types';
 import {coveragePenalty,layeringPenalty,protectionForZone} from './weather-exposure';
+import {compatibleZone,layerCompare} from './layering';
 
 const clamp=(x:number,lo:number,hi:number):number=>Math.max(lo,Math.min(hi,x));
 const round=(x:number):number=>Math.round(x*100)/100;
@@ -78,7 +79,7 @@ function target(s:PlanScene,p:PlannerPreference,effects:{temp:number;wind:number
     feet:clamp(base*0.30+0.25+(user?.regionalOffset.feet??0),0.3,3.2)
   };
 }
-export function assessComfort(scene:PlanScene,preference:PlannerPreference,
+function singleComfort(scene:PlanScene,preference:PlannerPreference,
   worn:LayerGarment[]):ComfortBreakdown {
   const e=sceneEffects(scene);
   const need=target(scene,preference,e);
@@ -121,4 +122,42 @@ export function assessComfort(scene:PlanScene,preference:PlannerPreference,
     heatBurdenPenalty:round(heatBurden),
     discomfort:round(thermal+heatBurden+protection+layeringPenalty(scene,upper)),protectionPenalty:round(protection),
     confidence:completeScene&&completeGarments?'medium':'low'};
+}
+
+/** Keep outdoor regional balances for hard cold/heat checks. Only the search
+ * cost blends both environments; never average air temperatures or invent
+ * timed changes. Only accessible outer layers may be removed on entry. */
+export function assessComfort(scene:PlanScene,preference:PlannerPreference,
+  worn:LayerGarment[]):ComfortBreakdown {
+  const outside=singleComfort(scene,preference,worn);
+  const mixed=scene.mixed;
+  if(!mixed||scene.environment!=='outdoor') return outside;
+  const indoors:PlanScene={id:scene.id,label:scene.label,start:scene.start,end:scene.end,
+    environment:'indoor',temperatureC:mixed.indoorTemperatureC,windSpeedMs:null,precipitationProbability:null,
+    activity:scene.activity,changeOpportunity:'public',dressCode:scene.dressCode};
+  const upper=worn.filter(g=>g.zone==='upper').sort(layerCompare);
+  const rest=worn.filter(g=>g.zone!=='upper');
+  const fraction=mixed.outdoorMinutes/mixed.durationMinutes;
+  let best=singleComfort(indoors,preference,worn).discomfort;
+  let stowUnits=0,units=0;
+  const removed:string[]=[];
+  let removeIndoorsIds:string[]=[];
+  while(upper.length>1) {
+    const g=upper.pop()!;
+    units+=g.carryUnits;
+    if(g.changePrivacy!=='easy'||units>preference.carryCapacityUnits+1e-9||!compatibleZone(upper,'upper')) break;
+    removed.push(g.id);
+    const indoor=singleComfort(indoors,preference,upper.concat(rest)).discomfort;
+    if(indoor+0.05*removed.length<best+0.05*removeIndoorsIds.length) {
+      best=indoor;stowUnits=units;removeIndoorsIds=removed.slice();
+    }
+  }
+  const thermal=Math.max(0,outside.discomfort-outside.protectionPenalty);
+  // A brief but very cold exposure still matters. Rain, wind and verified
+  // protection requirements remain active even for a short outdoor portion.
+  const blended=thermal*fraction+best*(1-fraction);
+  const coldReserve=0.25*(1-fraction)*Math.max(0,thermal-best);
+  return {...outside,confidence:'low',
+    discomfort:round(outside.protectionPenalty+blended+coldReserve),
+    mixed:{outdoorDiscomfort:outside.discomfort,indoorDiscomfort:best,removeIndoorsIds,stowUnits}};
 }

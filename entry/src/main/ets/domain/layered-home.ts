@@ -52,8 +52,7 @@ function firstReason(warnings: string[], otherwise: string): string {
 
 /** A complete real-wardrobe plan is the home-screen recommendation.
  * Missing inventory or stale data keeps the explicit V1 fallback. Mixed
- * activities use whole-segment outdoor weather conservatively, without inventing
- * indoor/outdoor transition times. */
+ * activities weight both environments without inventing transition times. */
 export function planLayeredHome(req: RecommendRequest, items: LegacyWardrobeItem[],
   forecast: WeatherEnvelope | null = null, personalization?: V2PersonalizationState): LayeredHomeDecision {
   const useForecast = validForecast(req, forecast);
