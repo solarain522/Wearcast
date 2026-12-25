@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "build:core": "tsc -p tsconfig.core.json",
+    "lab": "npm run check:sync && npm run build:core && node scripts/outfit-lab/build.mjs",
+    "test:outfit": "npm run check:sync && npm run build:core && node --test tests/cold-outfit.test.mjs tests/outfit-lab.test.mjs",
     "test": "npm run build:core && node --test tests/*.test.mjs",
     "server": "node server/index.mjs",
     "check:sync": "node scripts/check-sync.mjs",

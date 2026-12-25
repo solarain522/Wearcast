@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>穿搭实验室 · Wearcast</title>
+<style>/*STYLE*/</style>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#145841"/><circle cx="25" cy="10" r="5" fill="#ffd391"/><path d="M6 18h13a3 3 0 1 0-3-3M10 23h15a2.5 2.5 0 1 0-2.5-2.5M15 28h4" stroke="white" stroke-width="2.1" fill="none" stroke-linecap="round"/></svg>Wearcast</div>
+  <span class="dev">开发者工具</span><span class="spacer"></span>
+  <span class="local" id="version"></span>
+  <button id="import">导入样例</button><input id="file" hidden type="file" accept=".json">
+  <button id="save" class="solid">导出样例 ↓</button>
+</div></header>
+<main class="wrap">
+  <div class="heading"><div><h1>穿搭实验室</h1><div class="subtitle">调节模拟条件，实时查看真实衣柜算法的推荐结果。</div></div>
+    <div class="tabs"><button id="single" aria-pressed="true">单次模拟</button><button id="batch" aria-pressed="false">批量测试</button></div>
+  </div>
+  <div class="layout">
+    <aside>
+      <section>
+        <div class="row"><h2>模拟条件</h2><button class="link" id="reset">重置条件</button></div>
+        <div class="presets" id="presets"></div>
+        <div class="row temp"><label for="temp">室外气温</label><output id="reading"></output></div>
+        <input type="range" id="temp" min="-30" max="40" step="1" aria-label="室外气温">
+        <div class="scale"><span>−30°</span><span>0°</span><span>40°</span></div>
+        <div id="weather" class="pair"></div>
+        <div class="row extra"><small>风速单位 m/s</small><button class="link" id="advanced">阵风与紫外线 ＋</button></div>
+        <div class="pair" id="more" hidden></div>
+        <hr>
+        <div id="profile"></div>
+        <details><summary>禁穿类别 <span id="blockCount"></span></summary><div id="blocks"></div></details>
+      </section>
+      <section class="closet"><div class="row"><h2>测试衣柜</h2><button class="link" id="edit">管理衣物 →</button></div>
+        <div id="inventory"></div>
+      </section>
+    </aside>
+    <article>
+      <div id="error" role="alert" hidden></div>
+      <div id="result" aria-live="polite"></div>
+      <section id="scan" hidden>
+        <div class="row"><h2>温度扫描</h2><button id="csv">导出 CSV ↓</button></div>
+        <p>−20°C 至 40°C，步长 1°C。固定其他条件，点击任意一行回放该样例。</p>
+        <div class="row"><label><input type="checkbox" id="allBias"> 同时对比三档冷热倾向</label><button class="solid" id="run">开始扫描</button></div>
+        <progress id="progress" value="0" max="61"></progress>
+        <div class="row"><strong id="summary"></strong><label><input type="checkbox" id="onlyBad"> 仅需复核</label></div>
+        <div class="tablebox"><table><thead><tr><th>气温</th><th>倾向</th><th>出门穿着 / 未生成原因</th><th>峰值</th><th>检查</th></tr></thead><tbody id="rows"></tbody></table></div>
+      </section>
+      <footer>仅模拟本地算法，不访问天气服务或设备数据。相对保暖量与不适度不是实测值，检查通过不代表实穿舒适。</footer>
+    </article>
+  </div>
+</main>
+<dialog id="wardrobe">
+  <div class="row"><h2>测试衣柜</h2><button id="close">完成</button></div>
+  <p>勾选可用单品。展开可改厚度、保暖量及防护属性。留空使用算法默认估算。</p>
+  <div class="tools"><select id="subtype" aria-label="添加衣物类型"></select><button id="add">＋ 添加</button>
+    <button id="none">全部停用</button><button id="restore">恢复标准衣柜</button></div>
+  <div id="items"></div>
+</dialog>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
