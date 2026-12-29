@@ -16,7 +16,7 @@ export interface LayerGarment {
   name: string;
   zone: Zone;
   role: LayerRole;
-  warmth: number; // calibrated RELATIVE warmth units, not clo
+  warmth: number; // per-zone calibrated RELATIVE model units, not clo
   bulk: number;
   maxInnerBulk: number;
   carryUnits: number;
@@ -48,7 +48,7 @@ export interface LegacyWardrobeItem {
   bulk?: number;
   carryUnits?: number;
   maxInnerBulk?: number;
-  warmthUnits?: number;
+  warmthUnits?: number; // persisted wardrobe UI value on the 0–12 scale
   breathability?: number;
   armCoverage?: number;
   legCoverage?: number;

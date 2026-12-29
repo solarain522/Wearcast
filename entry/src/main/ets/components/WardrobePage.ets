@@ -11,7 +11,7 @@ import { GarmentVisionClient, GarmentVisionSuggestion } from '../data/GarmentVis
 import { GarmentComparison } from '../domain/layered-types';
 import { PageHeader } from './common/PageHeader';
 import { SectionHeader } from './common/SectionHeader';
-import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel, garmentSubtypeGroups, GarmentSubtypeGroup } from '../domain/garment-catalog';
+import { GARMENT_SUBTYPES, GARMENT_LININGS, GarmentSubtype, GarmentLining, garmentSubtypeLabel, garmentSubtypeGroups, GarmentSubtypeGroup, inferGarmentSubtype } from '../domain/garment-catalog';
 import { WARDROBE_ROLE_CHOICES, WardrobeRoleChoice, prepareWardrobeForV2 } from '../domain/wardrobe-v2';
 import { LayerRole } from '../domain/layered-types';
 import {
@@ -137,6 +137,9 @@ export struct WardrobePage {
   }
   private displayNumber(value: number | undefined): string {
     return value === undefined ? '' : String(value);
+  }
+  private itemSubtypeId(item: WardrobeItem): string | undefined {
+    return item.subtypeId || inferGarmentSubtype(item.category, item.name);
   }
   private v2ReadinessText(): string {
     const report = prepareWardrobeForV2(this.items);
@@ -294,7 +297,7 @@ export struct WardrobePage {
         color: this.draftColor.trim(), note: this.draftNote.trim(), photoPath: photoPath,
         windproof: this.draftWindproof, rainproof: this.draftRainproof, rainReady: this.draftRainReady,
         smartCasual: this.draftSmartCasual,
-        subtypeId: this.draftSubtypeId || undefined,
+        subtypeId: this.draftSubtypeId || inferGarmentSubtype(this.draftCategory, name),
         liningId: this.draftCategory === 'shoes' || this.draftCategory === 'accessory' ? undefined : this.draftLiningId,
         layerRole: this.draftRoleId === '' ? undefined : this.draftRoleId as LayerRole,
         status: this.draftStatus === 'unavailable' ? 'unavailable' : 'ready',
@@ -360,7 +363,7 @@ export struct WardrobePage {
         Text(wardrobeCategoryLabel(item.category))
           .fontSize(12).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_PRIMARY).width('100%')
         Text(item.name).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor(UI_COLOR_TEXT).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis}).width('100%')
-        Text(item.warmth + (item.subtypeId ? ' · ' + garmentSubtypeLabel(item.subtypeId, item.category) : '') + (item.color ? ' · ' + item.color : '') + (item.status === 'unavailable' ? ' · 暂不可用' : ''))
+        Text(item.warmth + (this.itemSubtypeId(item) ? ' · ' + garmentSubtypeLabel(this.itemSubtypeId(item)!, item.category) : '') + (item.color ? ' · ' + item.color : '') + (item.status === 'unavailable' ? ' · 暂不可用' : ''))
           .fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY).maxLines(2).width('100%')
       }.alignItems(HorizontalAlign.Start).width('100%')
     }.width('100%').padding(10).borderRadius(UI_MAIN_RADIUS)
@@ -509,7 +512,7 @@ export struct WardrobePage {
           .borderRadius(UI_CONTROL_RADIUS).width('100%')
           .onClick(() => this.showV2Advanced = !this.showV2Advanced)
         if (this.showV2Advanced && this.draftCategory !== 'accessory') {
-          Text('以下是相对估计量，不是 clo 或实测指标。留空由款式和厚度自动估计。')
+          Text('以下为相对估计量，不是 clo 或实测指标；手动保暖量会按上装、下装、鞋履换算为对应模型刻度。留空由款式和厚度自动估计。')
             .fontSize(UI_FONT_AUX).fontColor(UI_COLOR_TEXT_SECONDARY).width('100%')
           Text('相对保暖量（0–12）').fontSize(UI_FONT_CAPTION).fontColor(UI_COLOR_TEXT_SECONDARY)
           TextInput({ placeholder: '留空自动估算', text: this.draftWarmthUnits })

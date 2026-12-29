@@ -1,4 +1,4 @@
-import {findGarmentSubtype, GARMENT_LININGS} from './garment-catalog';
+import {findGarmentSubtype, inferGarmentSubtype, GARMENT_LININGS} from './garment-catalog';
 import {upgradeWardrobe} from './layering';
 import {LayerGarment, LayerRole, LegacyWardrobeItem, Zone} from './layered-types';
 
@@ -56,17 +56,9 @@ export function prepareWardrobeForV2(items:LegacyWardrobeItem[]):WardrobeV2Inven
       continue; // Accessories are stored safely, but V2 has no accessory comfort model yet.
     }
     const explicitSubtype=raw.subtypeId && findGarmentSubtype(raw.subtypeId,raw.category)?raw.subtypeId:undefined;
-    // Older records often have only a free-text name. Recover common insulated
-    // lower-body types without asking users to re-enter an already saved garment.
-    const inferredSubtype=raw.category==='bottom'?
-      (/羽绒裤|羽绒长裤/.test(raw.name)?'down_pants':
-       /棉裤|滑雪保暖裤/.test(raw.name)?'padded_pants':undefined):undefined;
-    const subtype=explicitSubtype??inferredSubtype;
-    if(raw.subtypeId && !explicitSubtype)warnings.push(raw.name+' 的衣物细分类无效，已尝试按名称识别');
-    if(!explicitSubtype && inferredSubtype) {
-      const label=findGarmentSubtype(inferredSubtype,raw.category)?.label??inferredSubtype;
-      warnings.push(raw.name+' 已按名称识别为'+label);
-    }
+    const inferredSubtype=explicitSubtype?undefined:inferGarmentSubtype(raw.category,raw.name);
+    const subtype=explicitSubtype||inferredSubtype;
+    if(raw.subtypeId && !explicitSubtype)warnings.push(raw.name+' 的衣物细分类无效，已按基础厚度估算');
     const validLining=raw.liningId && GARMENT_LININGS.some(l=>l.id===raw.liningId)?raw.liningId:undefined;
     if(raw.liningId&&!validLining)warnings.push(raw.name+' 的内衬种类无效，已按无内衬估算');
     const role=raw.layerRole && WARDROBE_ROLE_CHOICES.some(r=>r.category===raw.category&&r.id===raw.layerRole)?
