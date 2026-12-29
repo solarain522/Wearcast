@@ -50,7 +50,11 @@ export struct LayeredPlanCard {
     if(item.layerRole==='base')return '基础层';
     if(item.layerRole==='mid')return '保暖中间层';
     if(item.layerRole==='insulation')return '保暖层';
-    if(item.layerRole==='shell'||item.layerRole==='lowerShell')return '防护外层';
+    if(item.category==='bottom' && (item.layerRole==='lowerShell' ||
+      item.subtypeId==='down_pants' || item.subtypeId==='padded_pants' ||
+      /羽绒裤|棉裤|滑雪保暖裤/.test(item.name)))return '外层保暖裤';
+    if(item.layerRole==='shell')return '防护外层';
+    if(item.layerRole==='lowerShell')return '下装外壳';
     if(item.category==='top')return '上装';
     if(item.category==='outer')return '外套';
     if(item.category==='bottom')return '下装';
